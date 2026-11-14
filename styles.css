@@ -438,6 +438,11 @@ button:disabled {
 .money-owed-detail .empty-state { text-align: center; }
 .money-owed-detail .empty-state p { max-width: 290px; }
 #owedDetailContent:not(.hidden) { display: grid; gap: 22px; }
+.owed-detail-heading, .owed-date-form { display: flex; flex-wrap: wrap; gap: 12px; }
+.owed-detail-heading { align-items: center; justify-content: space-between; }
+.owed-detail-heading h2 { margin: 0; overflow-wrap: anywhere; }
+.owed-date-form { align-items: end; }
+.owed-date-form label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; font-weight: 800; }
 .owed-detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .owed-action-card { height: 100%; box-sizing: border-box; align-content: start; padding: 22px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 92%, var(--surface-strong)); }
 .owed-action-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 6px; }

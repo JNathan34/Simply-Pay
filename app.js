@@ -154,6 +154,9 @@
     moneyOwedEmpty: document.querySelector("#moneyOwedEmpty"),
     owedDetailEmpty: document.querySelector("#owedDetailEmpty"),
     owedDetailContent: document.querySelector("#owedDetailContent"),
+    owedDetailPerson: document.querySelector("#owedDetailPerson"),
+    owedCreatedDateForm: document.querySelector("#owedCreatedDateForm"),
+    owedCreatedDate: document.querySelector("#owedCreatedDate"),
     owedAddToTabForm: document.querySelector("#owedAddToTabForm"),
     owedItemFormTitle: document.querySelector("#owedItemFormTitle"),
     owedItemFormCopy: document.querySelector("#owedItemFormCopy"),
@@ -387,6 +390,7 @@
       id: String(source.id || uid()), person,
       amount: roundMoney(items.reduce((total, entry) => total + entry.amount, 0)),
       reason: fallbackReason,
+      createdDate: normalizeOwedCreatedDate(source.createdDate),
       items,
       payments,
     };
@@ -1409,6 +1413,12 @@
     return String(person || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
   }
 
+  function normalizeOwedCreatedDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && !value.startsWith("0000") ? value : "";
+  }
+
   function renderMoneyOwed() {
     const debts = state.moneyOwed || [];
     const open = debts.filter((item) => owedBalance(item) > 0);
@@ -1424,12 +1434,17 @@
     els.moneyOwedEmpty.classList.toggle("hidden", debts.length > 0);
     els.moneyOwedList.innerHTML = debts.slice().sort((a, b) => owedBalance(b) - owedBalance(a)).map((item) => {
       const status = owedStatus(item);
-      return `<button class="money-owed-row ${item.id === selectedOwedId ? "selected" : ""}" type="button" data-owed-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.person)}</strong><small>${escapeHtml(owedItemSummary(item))}</small></span><span><strong>${escapeHtml(owedMoney(owedBalance(item)))}</strong><em class="status-badge ${owedStatusClass(status)}">${escapeHtml(status)}</em></span></button>`;
+      const created = item.createdDate
+        ? `Created ${new Date(item.createdDate).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`
+        : "Date unknown";
+      return `<button class="money-owed-row ${item.id === selectedOwedId ? "selected" : ""}" type="button" data-owed-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.person)}</strong><small>${escapeHtml(owedItemSummary(item))}</small><small>${escapeHtml(created)}</small></span><span><strong>${escapeHtml(owedMoney(owedBalance(item)))}</strong><em class="status-badge ${owedStatusClass(status)}">${escapeHtml(status)}</em></span></button>`;
     }).join("");
     const debt = debts.find((item) => item.id === selectedOwedId);
     els.owedDetailEmpty.classList.toggle("hidden", Boolean(debt));
     els.owedDetailContent.classList.toggle("hidden", !debt);
     if (!debt) { refreshIcons(); return; }
+    els.owedDetailPerson.textContent = debt.person;
+    els.owedCreatedDate.value = debt.createdDate;
     const outstandingItems = debt.items.filter((entry) => owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId || "") > 0);
     const selectedPaymentItem = els.owedPaymentItem.value;
     els.owedPaymentItem.innerHTML = `<option value="">Select what this payment is for</option>${outstandingItems.map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.reason || "No reason added")} — ${escapeHtml(owedMoney(owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId || "")))} left</option>`).join("")}`;
@@ -1470,9 +1485,20 @@
       return;
     }
 
-    const debt = { id: uid(), person, amount, reason, items: [{ id: uid(), amount, reason }], payments: [] };
+    const debt = { id: uid(), person, amount, reason, createdDate: todayIso(), items: [{ id: uid(), amount, reason }], payments: [] };
     state.moneyOwed.push(debt); selectedOwedId = debt.id;
     els.moneyOwedForm.reset(); saveState(); renderMoneyOwed(); showToast("Debt added.");
+  }
+
+  function updateOwedCreatedDate(event) {
+    event.preventDefault();
+    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
+    const createdDate = normalizeOwedCreatedDate(els.owedCreatedDate.value);
+    if (!debt || !createdDate || debt.createdDate === createdDate) return;
+    debt.createdDate = createdDate;
+    saveState();
+    renderMoneyOwed();
+    showToast("Creation date updated.");
   }
 
   function recordOwedPayment(event) {
@@ -3495,6 +3521,7 @@
     els.plexPaymentHistory.addEventListener("click", handlePlexPaymentAction);
     els.moneyOwedForm.addEventListener("submit", addMoneyOwed);
     els.moneyOwedList.addEventListener("click", (event) => { const id = event.target.closest("[data-owed-id]")?.dataset.owedId; if (id) { selectedOwedId = id; renderMoneyOwed(); } });
+    els.owedCreatedDateForm.addEventListener("submit", updateOwedCreatedDate);
     els.owedAddToTabForm.addEventListener("submit", addToOwedTab);
     els.owedItemBreakdown.addEventListener("click", handleOwedItemAction);
     els.cancelOwedItemEdit.addEventListener("click", cancelOwedItemEdit);
