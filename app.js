@@ -1785,7 +1785,7 @@
 
   const plexToday = () => new Date().toISOString().slice(0, 10);
   const plexMoney = (minor, currency = "GBP") => new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(Number(minor || 0) / 100);
-  const plexDate = (value) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(value)) : "—";
+  const plexDate = (value) => value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value)) : "—";
   const plexDateInput = (value) => value ? new Date(value).toISOString().slice(0, 10) : "";
   const plexTierSlug = (name) => String(name || "none").toLowerCase().replace(/\s+tier$/, "").replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") || "none";
   const plexTierIcons = { bronze: "user-round", silver: "shield-check", gold: "crown", diamond: "gem", ruby: "gem", platinum: "zap", vip: "star", none: "gem" };
@@ -2028,7 +2028,7 @@
       const due = Date.parse(user.billing?.nextDueAt || "");
       return Number.isFinite(due) && due >= now && due <= soon;
     });
-    const overdue = plexManager.users.filter((user) => user.billing?.status === "overdue");
+    const overdue = plexManager.users.filter((user) => plexSimpleStatus(user)[2] === 0);
     const revenueMinor = active.reduce((total, user) => total + Number(user.subscription?.monthlyPriceMinor || 0), 0);
     const currency = active.find((user) => user.subscription?.currency)?.subscription?.currency || "GBP";
     els.plexMonthlyRevenue.textContent = plexMoney(revenueMinor, currency);
@@ -2037,10 +2037,139 @@
     els.plexOverdueTotal.textContent = String(overdue.length);
   }
 
+
+  const plexUI = id => document.getElementById(id);
+  let quickPayment = null, plexSelectionVersion = 0;
+
+  function plexAddMonths(value, months = 1, renewalDay) {
+    const date = new Date(value);
+    const y = date.getUTCFullYear(), m = date.getUTCMonth() + months;
+    return Date.UTC(y, m, Math.min(renewalDay ?? date.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+  }
+
+  function plexSimpleStatus(user, today = plexToday()) {
+    const sub = user.subscription, billing = user.billing || {};
+    if (!sub?.tier) return ["No plan", "none", 4];
+    if (billing.demo) return ["Paid", "paid", 3];
+    if (sub.status === "suspended" || sub.status === "cancelled") return [sub.status, "none", 4];
+    if (billing.status === "awaiting_confirmation") return ["Pending payment", "unpaid", 2];
+    if (Number(sub.monthlyPriceMinor) === 0) return ["No payment needed", "paid", 4];
+    const due = billing.nextDueAt ? plexDateInput(billing.nextDueAt) : "";
+    if (due && due < today) return ["Overdue", "overdue", 0];
+    if (due === today) return ["Due today", "due_soon", 1];
+    if (due && Date.parse(due) - Date.parse(today) <= 7 * 86400000) return ["Due soon", "due_soon", 2];
+    return Number(billing.outstandingMinor) > 0 ? ["Unpaid", "unpaid", 2] : ["Paid", "paid", 3];
+  }
+
+  function plexQuickButton(user) {
+    if (!["enabled", "pending"].includes(user.subscription?.status) || !(user.subscription.monthlyPriceMinor > 0) ||
+        user.billing?.status === "awaiting_confirmation" || user.billing?.demo) return "";
+    const name = escapeHtml(user.displayName);
+    return '<button type="button" class="secondary-button plex-mark-paid" data-quick-member="' +
+      name + '" aria-label="Mark paid: ' + name + '">Mark paid</button>';
+  }
+
+  function plexQuickQuote(detail) {
+    const p = detail.billing?.currentPeriod, sub = detail.billing?.subscription;
+    const monthly = Number(p?.monthlyPriceMinor), owed = Number(p?.outstandingMinor), confirmed = Number(p?.confirmedMinor);
+    if (!p?.id || !Number.isInteger(p.renewalDay) || sub?.demo || !["enabled","pending"].includes(sub?.accessStatus) || p.status === "void" ||
+        Number(p.pendingMinor) > 0 || !Number.isSafeInteger(monthly) || monthly <= 0 ||
+        !Number.isSafeInteger(owed) || owed < 0 || !Number.isSafeInteger(confirmed) || confirmed < 0) return null;
+    const day = p.renewalDay, cycles = Math.floor(confirmed / monthly);
+    const start = owed > 0 ? (cycles ? plexAddMonths(p.startsAt, cycles, day) : Number(p.startsAt)) : Number(p.endsAt);
+    const end = plexAddMonths(start, 1, day);
+    if (!Number.isFinite(end)) return null;
+    const amount = owed > 0 ? Math.min(owed, monthly - confirmed % monthly) : monthly;
+    return {start, end, amount, remaining: Math.max(0, owed - amount), currency: p.currency,
+      ref: "SP-" + p.id + "-" + start, key: JSON.stringify([p.id, p.endsAt, start, monthly, owed, confirmed, p.currency])};
+  }
+
+  function renderQuickPayment(detail) {
+    const q = quickPayment.quote = plexQuickQuote(detail);
+    plexUI("plexQuickMember").textContent = detail.account.displayName;
+    const preview = plexUI("plexQuickPreview");
+    preview.replaceChildren();
+    for (const [el, line] of q ? [
+      ["strong", plexMoney(q.amount, q.currency)],
+      ["span", "Covers " + plexDate(q.start) + " to " + plexDate(q.end)],
+      ["span", q.remaining ? plexMoney(q.remaining, q.currency) + " would still be outstanding." : "Uses today as the log date."]
+    ] : [["span", "Check the member’s plan or pending payment in More options."]]) {
+      const node = document.createElement(el);
+      node.textContent = line;
+      preview.append(node);
+    }
+    plexUI("plexQuickConfirm").disabled = !q;
+  }
+
+  async function openPlexQuick(button, id) {
+    const dialog = plexUI("plexQuickDialog");
+    if (dialog.open) return;
+    const op = quickPayment = {id, button, session: savedPlexManagerSession(), quote: null, busy: false};
+    plexUI("plexQuickMember").textContent = button.dataset.quickMember;
+    plexUI("plexQuickPreview").textContent = "";
+    plexUI("plexQuickStatus").textContent = "Checking latest balance…";
+    plexUI("plexQuickConfirm").disabled = true;
+    dialog.showModal();
+    try {
+      const detail = await plexRequest("billing?userId=" + encodeURIComponent(id));
+      if (quickPayment !== op || op.session !== savedPlexManagerSession() || detail.account?.id !== id) return;
+      plexUI("plexQuickStatus").textContent = "";
+      renderQuickPayment(detail);
+    } catch (error) {
+      if (quickPayment === op) plexUI("plexQuickStatus").textContent = error.message;
+    }
+  }
+
+  async function confirmPlexQuick(event) {
+    event.preventDefault();
+    const op = quickPayment;
+    if (!op?.quote || op.busy || op.session !== savedPlexManagerSession()) return;
+    const q = op.quote, status = plexUI("plexQuickStatus"), controls = ["plexQuickConfirm","plexQuickCancel","plexQuickMore"].map(plexUI);
+    op.busy = true;
+    controls.forEach(x => x.disabled = true);
+    status.textContent = "Checking and saving…";
+    try {
+      const fresh = await plexRequest("billing?userId=" + encodeURIComponent(op.id));
+      if (quickPayment !== op || op.session !== savedPlexManagerSession() || fresh.account?.id !== op.id) return;
+      if (plexQuickQuote(fresh)?.key !== q.key) {
+        renderQuickPayment(fresh);
+        status.textContent = "Balance changed. Check the new amount before confirming.";
+        return;
+      }
+      const detail = await plexRequest("billing", {action: "record_payment", userId: op.id,
+        amountMinor: q.amount, quickMark: true, coverageMonths: 1, method: "other", receivedOn: plexToday(), reference: q.ref,
+        note: "Mark paid: this is the log date; actual receipt date and payment method were not supplied."});
+      if (quickPayment !== op || op.session !== savedPlexManagerSession()) return;
+      if (plexManager.selectedId === op.id) plexManager.detail = detail;
+      await loadPlexManager();
+      plexUI("plexQuickDialog").close();
+      const bal = Number(detail.billing?.currentPeriod?.outstandingMinor), next = detail.billing?.subscription?.endsAt;
+      const message = "Payment recorded. " + (bal > 0 ? plexMoney(bal, q.currency) + " still outstanding." :
+        next ? "Next due " + plexDate(next) + "." : "");
+      plexMessage(message);
+      showToast(message);
+    } catch (error) {
+      if (quickPayment === op) status.textContent = error.status === 409 ?
+        "This may already be logged. Reopen to check the current balance and history." : error.message;
+    } finally {
+      op.busy = false;
+      if (quickPayment === op) { controls.forEach(x => x.disabled = false); controls[0].disabled = !op.quote; }
+    }
+  }
+
+  function handlePlexMemberClick(event) {
+    const row = event.target.closest("[data-plex-user-id]");
+    if (!row) return;
+    const button = event.target.closest("[data-quick-member]");
+    if (button) void openPlexQuick(button, row.dataset.plexUserId);
+    else void selectPlexUser(row.dataset.plexUserId, true);
+  }
+
   function renderPlexUsers() {
     const filter = els.plexSearch.value.trim().toLowerCase();
     const users = plexManager.users.filter((user) => user.accountStatus === "enabled" && [user.displayName, user.email, user.plexUsername].filter(Boolean)
       .some((value) => value.toLowerCase().includes(filter))).map((user, index) => ({ user, index }));
+    if (!plexSort.column) users.sort((a,b) => plexSimpleStatus(a.user)[2] - plexSimpleStatus(b.user)[2] || plexSortValue(a.user,"due") - plexSortValue(b.user,"due") || a.index-b.index);
     if (plexSort.column) {
       users.sort((left, right) => {
         const a = plexSortValue(left.user, plexSort.column);
@@ -2050,16 +2179,25 @@
       });
     }
     renderPlexSortHeaders();
+
+    plexUI("plexMemberCards").innerHTML = users.map(({user}) => {
+      const [status, tone, rank] = plexSimpleStatus(user);
+      const date = user.billing?.nextDueAt && rank < 4 ? " · " + (rank === 0 ? "Billing date " : "Due ") + plexDate(user.billing.nextDueAt) : "";
+      return '<li data-plex-user-id="' + escapeHtml(user.id) + '"><div class="plex-mobile-member">' +
+        '<button type="button" class="plex-member-name">' + escapeHtml(user.displayName) + '</button><span class="status-badge ' +
+        plexStatusClass(tone) + '">' + status + '</span></div><div class="plex-mobile-meta"><span>' +
+        escapeHtml((user.subscription?.tier || "No plan") + date) + '</span>' + plexQuickButton(user) + '</div></li>';
+    }).join("");
     els.plexUserRows.innerHTML = users.map(({ user }) => {
       const billing = user.billing;
-      const status = billing?.status || user.subscription?.status || "No plan";
+      const [status, tone] = plexSimpleStatus(user);
       const tier = user.subscription?.tier || "No plan";
       const avatar = user.plexProfileAvatarUrl
         ? `<img class="plex-avatar" src="${escapeHtml(user.plexProfileAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
         : `<span class="plex-avatar plex-avatar-fallback" aria-hidden="true">${escapeHtml(plexInitial(user.displayName))}</span>`;
       const outstanding = billing ? plexMoney(billing.outstandingMinor, billing.currency) : "—";
       const outstandingLabel = `<strong>${escapeHtml(outstanding)}</strong>`;
-      return `<tr class="${user.id === plexManager.selectedId ? "selected" : ""}" data-plex-user-id="${escapeHtml(user.id)}"><td><div class="plex-customer-cell">${avatar}<div><strong>${escapeHtml(user.displayName)}</strong><span>${escapeHtml(user.plexUsername || user.email)}</span></div></div></td><td><span class="plex-tier-label" data-tier="${escapeHtml(plexTierSlug(tier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", tier)}"></i>${escapeHtml(tier)}</span></td><td><span class="status-badge ${plexStatusClass(status)}">${escapeHtml(status.replaceAll("_", " "))}</span></td><td>${billing?.nextDueAt ? escapeHtml(plexDate(billing.nextDueAt)) : "—"}</td><td class="plex-outstanding-cell">${outstandingLabel}</td></tr>`;
+      return `<tr class="${user.id === plexManager.selectedId ? "selected" : ""}" data-plex-user-id="${escapeHtml(user.id)}"><td><div class="plex-customer-cell">${avatar}<div><strong>${escapeHtml(user.displayName)}</strong><span>${escapeHtml(user.plexUsername || user.email)}</span></div></div></td><td><span class="plex-tier-label" data-tier="${escapeHtml(plexTierSlug(tier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", tier)}"></i>${escapeHtml(tier)}</span></td><td><span class="status-badge ${plexStatusClass(tone)}">${status}</span></td><td>${billing?.nextDueAt ? escapeHtml(plexDate(billing.nextDueAt)) : "—"}</td><td class="plex-outstanding-cell">${outstandingLabel}</td><td>${plexQuickButton(user)}</td></tr>`;
     }).join("");
     els.plexEmptyUsers.classList.toggle("hidden", users.length > 0);
     refreshIcons();
@@ -2120,23 +2258,27 @@
     els.plexAccess.value = subscription?.accessStatus || "enabled";
     updatePlexAccessPicker();
     els.plexStartsOn.value = plexDateInput(subscription?.startsAt) || plexToday();
-    els.plexNextDueOn.value = plexDateInput(subscription?.endsAt) || plexToday();
+    els.plexNextDueOn.value = plexDateInput(subscription?.endsAt) || plexDateInput(plexAddMonths(plexToday()));
     const payments = (billing.payments || []).filter((payment) => payment.status !== "void").slice(0, 8);
     els.plexPaymentHistory.innerHTML = payments.length ? payments.map((payment) => {
       const paymentTier = payment.tier || subscription?.tier || "Payment";
-      return `<div class="plex-history-row"><div><strong class="plex-payment-tier plex-tier-label" data-tier="${escapeHtml(plexTierSlug(paymentTier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", paymentTier)}" aria-hidden="true"></i>${escapeHtml(paymentTier)}</strong><span>${escapeHtml(plexDate(payment.receivedAt))} · ${escapeHtml(payment.method || "manual")}${payment.reference ? ` · ${escapeHtml(payment.reference)}` : ""}</span></div><div class="plex-payment-actions"><strong>${escapeHtml(plexMoney(payment.amountMinor, payment.currency))}</strong><button class="icon-only ghost" type="button" data-plex-payment-action="edit" data-payment-id="${escapeHtml(payment.id)}" title="Edit payment"><i data-lucide="pencil"></i></button><button class="icon-only ghost danger" type="button" data-plex-payment-action="remove" data-payment-id="${escapeHtml(payment.id)}" title="Remove payment"><i data-lucide="trash-2"></i></button></div></div>`;
+      return `<div class="plex-history-row"><div><strong class="plex-payment-tier plex-tier-label" data-tier="${escapeHtml(plexTierSlug(paymentTier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", paymentTier)}" aria-hidden="true"></i>${escapeHtml(paymentTier)}</strong><span>${escapeHtml(plexDate(payment.receivedAt))} · ${escapeHtml(payment.reference?.startsWith("SP-") ? "Logged" : payment.method || "manual")}${payment.reference && !payment.reference.startsWith("SP-") ? ` · ${escapeHtml(payment.reference)}` : ""}</span></div><div class="plex-payment-actions"><strong>${escapeHtml(plexMoney(payment.amountMinor, payment.currency))}</strong><button class="icon-only ghost" type="button" data-plex-payment-action="edit" data-payment-id="${escapeHtml(payment.id)}" title="Edit payment"><i data-lucide="pencil"></i></button><button class="icon-only ghost danger" type="button" data-plex-payment-action="remove" data-payment-id="${escapeHtml(payment.id)}" title="Remove payment"><i data-lucide="trash-2"></i></button></div></div>`;
     }).join("") : "<p>No payments recorded yet.</p>";
     renderPlexCustomPickers();
     refreshIcons();
     renderPlexSummary();
   }
 
-  async function selectPlexUser(id) {
+  async function selectPlexUser(id, scroll = false) {
+    const version = ++plexSelectionVersion, session = savedPlexManagerSession();
     plexManager.selectedId = id;
+    resetPlexPaymentEditor();
     plexManager.detail = null;
     renderPlexUsers(); renderPlexDetail(); plexMessage("Loading customer billing…");
     try {
-      plexManager.detail = await plexRequest(`billing?userId=${encodeURIComponent(id)}`);
+      const detail = await plexRequest("billing?userId=" + encodeURIComponent(id));
+      if (version !== plexSelectionVersion || session !== savedPlexManagerSession() || detail.account?.id !== id) return;
+      plexManager.detail = detail;
       const period = plexManager.detail.billing?.currentPeriod;
       const userIndex = plexManager.users.findIndex((user) => user.id === id);
       if (userIndex >= 0 && period) {
@@ -2155,8 +2297,9 @@
         };
       }
       plexMessage(); renderPlexUsers(); renderPlexDetail();
+      if (scroll && matchMedia("(max-width: 800px)").matches) { els.plexDetail.scrollIntoView({block:"start"}); els.plexDetail.focus({preventScroll:true}); }
     }
-    catch (error) { plexMessage(error.message, true); }
+    catch (error) { if (version === plexSelectionVersion) plexMessage(error.message, true); }
   }
 
   async function loadPlexManager() {
@@ -3476,9 +3619,30 @@
       const column = event.target.closest("[data-plex-sort]")?.dataset.plexSort;
       if (column) sortPlexUsers(column);
     });
-    els.plexUserRows.addEventListener("click", (event) => {
-      const id = event.target.closest("[data-plex-user-id]")?.dataset.plexUserId;
-      if (id) selectPlexUser(id);
+    els.plexUserRows.addEventListener("click", handlePlexMemberClick);
+    plexUI("plexMemberCards").addEventListener("click", handlePlexMemberClick);
+    document.querySelector(".plex-billing-summary").open = !matchMedia("(max-width: 800px)").matches;
+    els.plexStartsOn.addEventListener("change", () => {
+      if (!plexManager.detail?.billing?.subscription && els.plexStartsOn.value)
+        els.plexNextDueOn.value = plexDateInput(plexAddMonths(els.plexStartsOn.value));
+    });
+    plexUI("plexQuickForm").addEventListener("submit", confirmPlexQuick);
+    plexUI("plexQuickDialog").addEventListener("cancel", event => { if (quickPayment?.busy) event.preventDefault(); });
+    plexUI("plexQuickDialog").addEventListener("close", () => {
+      const old = quickPayment;
+      quickPayment = null;
+      if (old?.button.isConnected) old.button.focus();
+      else els.plexSearch.focus();
+    });
+    plexUI("plexQuickCancel").addEventListener("click", () => plexUI("plexQuickDialog").close());
+    plexUI("plexQuickMore").addEventListener("click", async () => {
+      const id = quickPayment?.id;
+      plexUI("plexQuickDialog").close();
+      if (!id) return;
+      await selectPlexUser(id);
+      if (plexManager.detail?.account.id !== id) return;
+      els.plexPaymentForm.scrollIntoView({block:"start"});
+      els.plexAmount.focus({preventScroll:true});
     });
     els.plexTier.addEventListener("change", () => {
       els.plexTierPicker.dataset.tier = els.plexTier.selectedOptions[0]?.dataset.tier || "none";

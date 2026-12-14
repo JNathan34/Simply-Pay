@@ -1,10 +1,10 @@
-const CACHE_NAME = "simply-pay-v95";
+const CACHE_NAME = "simply-pay-v96";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
-  "./styles.css?v=74",
-  "./app.js?v=31",
+  "./styles.css?v=75",
+  "./app.js?v=32",
   "./manifest.webmanifest",
   "./icons/simply-pay-logo.svg",
   "./icons/plexpoint-logo.png",
