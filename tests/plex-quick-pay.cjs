@@ -13,7 +13,7 @@ const fixed={id:'cycle-id',startsAt:ts('2026-11-14'),endsAt:ts('2026-12-14'),mon
 const plan={tierId:'gold',tier:'Gold Tier',accessStatus:'enabled',monthlyPriceMinor:600,startsAt:fixed.startsAt,endsAt:fixed.endsAt};
 const tiers=[{id:'gold',name:'Gold Tier',monthlyPriceMinor:600,currency:'GBP'}];
 async function fixture(browser,width){
-  const ctx=await browser.newContext({viewport:{width,height:800},serviceWorkers:'block'});
+  const ctx=await browser.newContext({viewport:{width,height:800},isMobile:width<801,hasTouch:width<801,deviceScaleFactor:width<801?2.75:1,serviceWorkers:'block'});
   const posts=[];
   let period={...fixed};let subscription={...plan};
   const detail=id=>({account:{id,displayName:id===member.id?member.name:other.name,email:'sample@example.test'},
@@ -34,7 +34,7 @@ async function fixture(browser,width){
       return route.fulfill({json:{users:[
         makeUser(other.id,other.name),
         {...makeUser(demo.id,demo.name),subscription:{status:'enabled',tier:'Gold Tier',monthlyPriceMinor:600},billing:{status:'paid',nextDueAt:fixed.endsAt,demo:true}},
-        {...makeUser(member.id,member.name),subscription:{status:'enabled',tier:'Gold Tier',monthlyPriceMinor:600},
+        {...makeUser(member.id,member.name),subscription:{status:'enabled',tier:'Platinum Tier',monthlyPriceMinor:600},
           billing:{status:'paid',nextDueAt:period.endsAt,outstandingMinor:period.outstandingMinor,currency:'GBP'}}
       ]}});
     }
@@ -58,7 +58,7 @@ async function fixture(browser,width){
 test('mobile cards, overdue priority, safe confirm, and January renewal',async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
-    for(const width of [320,390,1280]){
+    for(const width of [320,360,393,430,1280]){
       const {page,ctx,posts,change}=await fixture(browser,width);
       const cards=page.locator('#plexMemberCards');
       assert.equal(await cards.isVisible(),width<801);
@@ -67,6 +67,18 @@ test('mobile cards, overdue priority, safe confirm, and January renewal',async()
       const rows=list.locator('[data-plex-user-id]');
       assert.equal(await rows.first().getAttribute('data-plex-user-id'),member.id);
       assert.match(await rows.first().innerText(),/Overdue/);
+      if(width<801){
+        const m=await rows.first().evaluate(row=>{
+          const meta=row.querySelector('.plex-mobile-meta'), label=meta.querySelector('span'), action=meta.querySelector('button');
+          const b=e=>e.getBoundingClientRect(), text=document.createRange();
+          text.selectNodeContents(label);
+          return { labelWidth:b(label).width, lines:text.getClientRects().length, actionWidth:b(action).width,
+            actionHeight:b(action).height, before:b(label).right<=b(action).left,
+            fits:b(action).right<=b(row).right-4, height:b(row).height, horizontal:document.documentElement.scrollWidth };
+        });
+        assert(m.labelWidth>=110&&m.lines<=3&&m.actionWidth>=90&&m.actionWidth<=150&&m.actionHeight>=44&&
+          m.before&&m.fits&&m.height<=148&&m.horizontal<=width+1, JSON.stringify({width,...m}));
+      }
       assert.equal(await list.getByRole('button',{name:'Mark paid: Sample Demo'}).count(),0);
       await page.locator('#plexSearch').fill('New');
       assert.equal(await rows.count(),1);
