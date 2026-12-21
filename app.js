@@ -475,7 +475,7 @@
   }
 
   // Keep the last successfully written snapshot in memory for retryable form submissions.
-  let savedSnapshot = "";
+  let savedSnapshot = JSON.stringify(state);
   function saveState(options = {}) {
     const { touch = true, queueSync = true, syncDelay = 0 } = options;
     if (touch) state.updatedAt = new Date().toISOString();
@@ -498,6 +498,7 @@
       return false;
     }
     document.querySelectorAll(".save-warning").forEach(node => node.remove());
+    if (touch && !applyingCloudState && !dotsSyncPaused) updateGoogleStatus(state.account ? "Saved locally. Waiting for sync." : "Saved locally on this device.");
     if (queueSync && !applyingCloudState) queueCloudSync(syncDelay);
     return true;
   }
@@ -1205,10 +1206,10 @@
     const entry = state.entries.find(item => item.id === id);
     if (!entry || !await askAction("Delete shift?", `This removes the entry for ${entryCompanyName(entry)} on ${formatShortDate(entry.date)} from your work log.`, "Delete shift")) return;
     if (!state.entries.includes(entry)) return;
+    state.entries = state.entries.filter((entry) => entry.id !== id);
+    if (!saveState()) return;
     els.shiftDialog.close();
     resetEntryForm();
-    state.entries = state.entries.filter((entry) => entry.id !== id);
-    saveState();
     render();
     showToast("Work day deleted.");
   }
@@ -1225,7 +1226,7 @@
     if (!confirmed || state.entries !== entries) return;
 
     state.entries = [];
-    saveState();
+    if (!saveState()) return;
     resetEntryForm();
     render();
     showToast("Current log cleared.");
@@ -1885,9 +1886,13 @@
     status.scrollIntoView({ block: "nearest" });
   }
 
-  function finishOwedChange(message) {
+  function finishOwedChange(message, newlyOutstanding = false) {
     if (!saveState()) return;
     owedUI("owedEditor").close();
+    if (showSettled && newlyOutstanding) {
+      owedUI("moneyOwedDetail").close();
+      setOwedView(false);
+    }
     renderMoneyOwed();
     owedFeedback(message);
   }
@@ -1930,13 +1935,10 @@
       debt.items.push({ id: uid(), amount, reason, createdDate });
     }
     debt.amount = roundMoney(debt.items.reduce((total, item) => total + item.amount, 0));
-    if (showSettled && owedBalance(debt) > 0) {
-      owedUI("moneyOwedDetail").close();
-      setOwedView(false);
-    } else if (!selectedOwedId) {
+    if (!selectedOwedId) {
       owedUI("owedSearch").value = "";
     }
-    finishOwedChange(editing ? "Amount updated." : `Added ${owedMoney(amount)} for ${debt.person}.`);
+    finishOwedChange(editing ? "Amount updated." : `Added ${owedMoney(amount)} for ${debt.person}.`, owedBalance(debt) > 0);
   }
 
   function updateOwedCreatedDate(event) {
@@ -3470,7 +3472,7 @@
           }
         : item
     );
-    saveState();
+    if (!saveState()) return;
     render();
     showToast(`Invoice ${invoice.number} marked ${paid ? "paid" : "unpaid"}.`);
   }
@@ -3500,7 +3502,7 @@
       state.settings.nextInvoiceNumber = String(invoice.number);
     }
 
-    saveState();
+    if (!saveState()) return;
     resetEntryForm();
     syncFormsFromState();
     render();
@@ -4049,7 +4051,7 @@
     }
     if (state.account && accountSyncReady) {
       els.googleStatus.textContent = lastGoogleSyncAt
-        ? `Automatic Google account sync is on. Last saved ${formatSyncTime(lastGoogleSyncAt)}.`
+        ? `Automatic Google account sync is on. Last checked ${formatSyncTime(lastGoogleSyncAt)}.`
         : "Automatic Google account sync is on.";
       return;
     }
@@ -4181,6 +4183,7 @@
     }
 
     accountSyncing = true;
+    updateGoogleStatus("Syncing…");
     try {
       const headers = { "Content-Type": "application/json" };
       if (googleIdCredential && (forceCredential || !accountSyncReady)) headers.Authorization = `Bearer ${googleIdCredential}`;
@@ -4210,7 +4213,8 @@
       if (!response.ok) throw new Error(`Automatic sync failed (${response.status}).`);
 
       const data = await response.json();
-      const remoteState = normalizeRemoteState(data.state || {});
+      if (!data.state) throw new Error("Missing sync acknowledgement.");
+      const remoteState = normalizeRemoteState(data.state);
       if (remoteState.agentRevision && remoteState.agentRevision !== state.agentRevision &&
           Date.parse(state.updatedAt) >= Date.parse(remoteState.updatedAt)) {
         if (!await resolveDotsConflict(remoteState)) return false;
@@ -4219,6 +4223,10 @@
       }
       if (shouldUseRemoteState(remoteState)) applyRemoteState(remoteState);
       accountSyncReady = true;
+      if (accountSyncPending || state.updatedAt !== remoteState.updatedAt) {
+        updateGoogleStatus("Waiting for sync confirmation.");
+        return false;
+      }
       lastGoogleSyncAt = new Date().toISOString();
       updateGoogleStatus();
       return true;
@@ -4383,6 +4391,12 @@
   }
 
   function applyRemoteState(remoteState) {
+    if (field("eventSheet").open) field("eventSheet").close();
+    if (field("owedEditor").open || field("moneyOwedDetail").open) {
+      field("owedEditor").close();
+      field("moneyOwedDetail").close();
+      showToast("Records changed. Review the updated balance before continuing.");
+    }
     if (els.shiftDialog.open) {
       els.shiftDialog.close();
       showToast("Records changed. Review the updated log before adding work.");
@@ -4632,7 +4646,7 @@
     if (dotsSyncPaused) return;
     const driveSynced = await connectGoogleDriveSync(true);
     if (driveSynced) await syncAccountSave();
-    showToast(accountSynced || driveSynced ? "Sync complete." : "Sign in with Google to sync this device.");
+    showToast(accountSynced || driveSynced ? "Sync check complete." : "Check your connection and sign-in, then retry.");
   }
 
   function applyTheme() {

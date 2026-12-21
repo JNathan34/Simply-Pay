@@ -186,4 +186,17 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
   const after = await read();
   assert.deepEqual(after.moneyOwed, before.moneyOwed);
   assert.deepEqual(after.settings, before.settings);
+  await page.click("#settingsDone");
+  await page.click("#openSplit");
+  await page.fill("#splitLabel","Offline sample");
+  await page.fill("#splitNames","Alex");
+  await page.fill("#splitTotal","12");
+  await page.click("#splitSave");
+  await page.reload();
+  assert.equal((await read()).moneyOwed.at(-1).amount,6);
+  stalled = false;
+  await page.context().setOffline(false);
+  await page.reload();
+  assert.equal((await read()).moneyOwed.length,2);
+  assert.equal((await read()).moneyOwed.at(-1).amount,6);
 });

@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=89" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=89" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=90" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=90" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=46" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=47" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -659,9 +659,6 @@
               <button class="owed-button" type="submit" id="owedSubmit"></button>
             </form>
             <form id="moneyPaymentForm">
-              <details id="paymentOptions"><summary>More options</summary>
-                <label><span>Payment for</span><select id="owedPaymentItem"></select></label>
-              </details>
               <div>
                 <label><span>Amount received</span>
                   <span class="owed-amount"><b aria-hidden="true"></b><input id="owedPaymentAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" aria-describedby="owedPaymentPreview" required /></span>
@@ -670,6 +667,9 @@
                 <p id="owedPaymentPreview" role="status"></p>
               </div>
               <label><span>Date paid</span><input id="owedPaymentDate" type="date" required max="9999-12-31" /></label>
+              <details id="paymentOptions"><summary>More options</summary>
+                <label><span>Payment for</span><select id="owedPaymentItem"></select></label>
+              </details>
               <button class="owed-button" type="submit" id="owedPaymentSubmitText"></button>
             </form>
             <form id="owedCreatedDateForm">
@@ -784,6 +784,7 @@
                 </button>
               </div>
               <p class="settings-note" id="googleStatus" role="status"></p>
+              <p class="settings-note">Use one device at a time. Sync replaces the whole saved copy. Wait for sync and refresh the next device before editing.</p>
             </section>
 
             <section class="settings-section settings-divider" id="dotsSettings">

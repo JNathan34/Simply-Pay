@@ -141,3 +141,16 @@ test("all debt operations enforce versions, preserve other data, and reject dupl
   assert.equal(state.settings.bankName, initial.settings.bankName);
   assert.equal(state.settings.moneyOwedCurrency, "EUR");
 });
+
+test("documents whole-snapshot behaviour when two devices edit independent records", async t => {
+  const {issue, post, initial} = fixture(t);
+  await issue();
+  const phone = { ...structuredClone(initial), entries:[{id:"shift"}], updatedAt:"2026-10-02T09:00:00Z" };
+  const laptop = { ...structuredClone(initial), moneyOwed:[{id:"expense"}], updatedAt:"2026-10-02T09:00:01Z" };
+  assert.deepEqual((await (await post(phone)).json()).state, phone);
+  const latest = (await (await post(laptop)).json()).state;
+  // Characterisation only. A future merge strategy should preserve both.
+  assert.deepEqual(latest, laptop);
+  assert.equal(latest.entries, undefined);
+  assert.deepEqual((await (await post(phone)).json()).state, latest);
+});

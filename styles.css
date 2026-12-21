@@ -2470,3 +2470,6 @@ dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--s
 .plex-mobile-member .status-badge { max-width:42vw; white-space:normal; text-align:center; }
 .plex-mobile-meta .plex-mark-paid { max-width:42vw; white-space:normal; }
 .plex-quick-dialog { max-height:calc(100dvh - 24px); overflow-y:auto; }
+
+#shiftDialog .form-grid, #invoiceDialog .form-grid { gap:12px; }
+#shiftDialog .review { margin:0; }
