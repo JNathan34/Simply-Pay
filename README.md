@@ -8,17 +8,25 @@
 
 <p align="center"><a href="https://simply-pay.plexpoint.uk/"><strong>Open Simply Pay</strong></a></p>
 
-![Simply Pay Shift Logger showing two example work days and the current billing total](.github/assets/shift-logger.png)
+![Simply Pay Shift Logger showing sample shifts and the unbilled total](.github/assets/shift-logger.png)
 
 ## What’s inside
 
 | Tool | What you can do |
 | --- | --- |
-| **Shift Logger** | Log hours or fixed charges by company, turn unbilled work into invoices, and export them as PDF or Word. |
-| **Debt Tracker** | Track what people owe, apply payments to individual items, and see the remaining balance. |
-| **PlexPoint Billing** | Sign in as a PlexPoint admin to manage plans, record customer payments, and review payment history. |
+| **Shift Logger** | Log hours or fixed charges from the work log or calendar. Preview invoices by company, filter by payment status and export PDF or Word files. |
+| **Debt Tracker** | Search outstanding balances, add debts using name suggestions, and record full or partial payments. Settled records stay available under **Settled**. |
+| **PlexPoint Billing** | Filter members by due date or payment status. Select a member to manage their plan, record payments and review their history. |
 
-Shift Logger and Debt Tracker save to your browser. Google sign-in is available if you want to sync across devices. Open Settings to add the business and payment details you want on your invoices.
+Choose the product name at the top to switch between tools. The settings button opens the options for the current product. Dark mode applies across all three.
+
+- **Shift Logger** saves changes as you type. Use Rates for your hourly and daily pay, Companies for names and colours, and Invoices for business and bank details.
+- **Debt Tracker** keeps its currency separate from Shift Logger. You can manage Google sync and your ChatGPT connection from the same screen.
+- **PlexPoint Billing** lets you search and manage members, select people to import from Overseerr and control demo members.
+
+Shift Logger and Debt Tracker save to your browser. Google sign-in is available if you want to sync across devices.
+
+In Debt Tracker, select a person and enter the payment amount. Simply Pay clears an item with that exact remaining balance first. Otherwise it pays the smallest balances first, using entry order for ties. Each part appears separately in payment history. You can also choose a specific item.
 
 ## Run locally
 
@@ -38,7 +46,7 @@ The local server runs the browser app. Account sync uses Cloudflare Pages Functi
 node --test tests/invoice-days.cjs
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
-node --test tests/plex-session.cjs
+node --test tests/*.cjs
 ```
 
-The first test covers invoice work-day calculations. The browser test checks that PlexPoint sign-in survives reloads and restarts using mocked responses.
+The first command checks invoice calculations. The full suite uses sample data and mocked responses to test Shift Logger, Debt Tracker, Dots and PlexPoint billing.

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="mint">
+      <stop stop-color="#78e7c5" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#78e7c5" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#9af9ce" stop-opacity=".32"/>
+    </linearGradient>
+    <path id="curve" d="M0 187 C196 206 207 -39 417 72 S619 218 759 12" stroke="url(#mint)"/>
+    <g id="ribbon">
+      <use href="#curve"/>
+      <use href="#curve" transform="translate(0 7) skewX(-2)"/>
+      <use href="#curve" transform="translate(0 14) skewX(-4)"/>
+      <use href="#curve" transform="translate(0 21) skewX(-6)"/>
+      <use href="#curve" transform="translate(0 28) skewX(-8)"/>
+    </g>
+  </defs>
+  <g stroke-width=".8" transform="translate(57 -68)">
+    <use href="#ribbon"/>
+    <use href="#ribbon" transform="translate(0 35) skewX(-10)"/>
+    <use href="#ribbon" transform="translate(0 70) skewX(-21)"/>
+    <use href="#ribbon" transform="translate(0 105) skewX(-33)"/>
+    <use href="#ribbon" transform="translate(0 140) skewX(-45)"/>
+  </g>
+</svg>

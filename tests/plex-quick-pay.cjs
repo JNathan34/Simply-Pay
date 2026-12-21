@@ -114,3 +114,73 @@ test('mobile cards, overdue priority, safe confirm, and January renewal',async()
   } finally { await browser.close(); }
 });
 
+
+test('member filters, detail views, refresh, and payment history on a phone',async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+  try {
+    const {page,posts}=await fixture(browser,360);
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    const click=selector=>page.locator(selector).click();
+    const cards=page.locator('#plexMemberCards li');
+    await click('[data-plex-filter=overdue]');
+    assert.equal(await cards.count(),1);
+    assert.equal(await page.inputValue('#memberFilter'),'overdue');
+    await click('[data-plex-filter=soon]');
+    assert(await page.isVisible('#plexEmptyUsers'));
+    await click('#resetMembers');
+    assert.equal(await cards.count(),3);
+    await page.selectOption('#memberFilter','other');
+    assert.match(await cards.innerText(),/New Member/);
+    await page.selectOption('#memberFilter','overdue');
+    await click('#plexMemberCards .plex-member-name');
+    await page.waitForSelector('#plexPlanForm');
+    assert.equal(await page.textContent('#plexCustomerStatus'),'Overdue');
+    await page.fill('#plexNextDueOn','2027-03-14');
+    await click('#refreshMembers');
+    await page.waitForSelector('#refreshMembers:enabled');
+    assert.equal(await page.inputValue('#plexNextDueOn'),'2027-03-14');
+    await click('[data-member-view=memberHistory]');
+    assert.match(await page.innerText('#memberHistory'),/No payments/);
+    await click('[data-member-view=plexPaymentForm]');
+    assert(await page.isVisible('#plexAmount'));
+    await click('#closeMember');
+    assert.equal(await page.isVisible('#plexDetail'),false);
+    assert.equal(posts.length,0);
+    await click('#plexMemberCards .plex-mark-paid');
+    await page.waitForSelector('#plexQuickPreview strong');
+    await click('#plexQuickMore');
+    await page.waitForSelector('#plexAmount');
+    assert.equal(posts.length,0);
+    await page.route('**/api/portal/admin/billing',async route=>{
+      const body=route.request().postDataJSON();
+      posts.push(body);
+      await new Promise(resolve=>setTimeout(resolve,100));
+      return route.fulfill({json:{
+        account:{id:member.id,displayName:member.name,email:'sample@example.test'},
+        billing:{subscription:plan,currentPeriod:fixed,payments:[
+          {id:'receipt',tier:'Gold Tier',receivedAt:ts(today),amountMinor:600,currency:'GBP',method:'cash',reference:'Example'}
+        ]},tiers
+      }});
+    });
+    await page.fill('#plexAmount','6');
+    await page.fill('#plexReference','Example');
+    await page.locator('#plexPaymentForm').evaluate(form=>{
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await page.locator('#plexpointNotice').filter({hasText:'Payment recorded'}).waitFor();
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].action,'record_payment');
+    assert.equal(posts[0].userId,member.id);
+    assert.equal(posts[0].amountMinor,600);
+    await click('[data-member-view=memberHistory]');
+    await click('[data-plex-payment-action=edit]');
+    assert.equal(await page.inputValue('#plexReference'),'Example');
+    assert(await page.isHidden('#plexMonthsLabel'));
+    await click('#plexCancelPaymentEdit');
+    assert(await page.isVisible('#plexMonthsLabel'));
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+});

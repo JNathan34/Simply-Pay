@@ -12,12 +12,12 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
-    <link rel="stylesheet" href="styles.css?v=76" />
-    <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <link rel="stylesheet" href="styles.css?v=83" />
     <script async defer src="https://accounts.google.com/gsi/client"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-    <script defer src="app.js?v=32"></script>
+    <script defer src="lib/allocate-payment.js?v=1"></script>
+    <script defer src="app.js?v=40"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -30,7 +30,8 @@
               type="button"
               aria-expanded="false"
               aria-controls="productMenu"
-              title="Choose a PlexPoint product"
+              aria-haspopup="menu"
+              title="Switch product"
             >
               <img class="brand-mark" id="brandMark" src="icons/work-billing-logo.png?v=2" alt="" />
               <span class="brand-copy">
@@ -40,24 +41,24 @@
               <i class="brand-chevron" data-lucide="chevron-down" aria-hidden="true"></i>
             </button>
             <div class="product-menu hidden" id="productMenu" role="menu" aria-label="Choose a product">
-              <button class="product-menu-item" type="button" role="menuitem" data-product="plexpoint">
-                <img class="product-menu-icon" src="icons/plexpoint-pay-logo.png?v=2" alt="" />
-                <span>PlexPoint</span>
+              <button class="product-menu-item active" type="button" role="menuitem" data-product="simply-pay" aria-current="page">
+                <img class="product-menu-icon" src="icons/work-billing-logo.png?v=2" alt="" />
+                <span>Shift Logger<small>Work log &amp; invoices</small></span>
               </button>
               <button class="product-menu-item" type="button" role="menuitem" data-product="money-owed">
                 <img class="product-menu-icon" src="icons/money-owed-logo.png?v=2" alt="" />
-                <span>Debt Tracker</span>
+                <span>Debt Tracker<small>Balances &amp; payments</small></span>
               </button>
-              <button class="product-menu-item active" type="button" role="menuitem" data-product="simply-pay" aria-current="page">
-                <img class="product-menu-icon" src="icons/work-billing-logo.png?v=2" alt="" />
-                <span>Shift Logger</span>
+              <button class="product-menu-item" type="button" role="menuitem" data-product="plexpoint">
+                <img class="product-menu-icon" src="icons/plexpoint-pay-logo.png?v=2" alt="" />
+                <span>PlexPoint<small>Member billing</small></span>
               </button>
             </div>
           </div>
           <div class="topbar-actions">
-            <button class="menu-button" id="openSettings" type="button" title="Open menu" aria-label="Open menu">
-              <i data-lucide="menu"></i>
-              <span class="sr-only">Menu</span>
+            <button class="menu-button" id="openSettings" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settingsOverlay">
+              <i data-lucide="settings" aria-hidden="true"></i>
+              <span>Settings</span>
             </button>
           </div>
         </div>
@@ -65,35 +66,22 @@
 
       <main class="workspace" id="workspace">
         <div id="billingContent">
-        <section class="summary-grid" aria-label="Current work summary">
-          <article class="metric-card">
-            <span>Unbilled hours</span>
-            <strong id="summaryHours">0</strong>
-          </article>
-          <article class="metric-card">
-            <span>Hourly rate</span>
-            <strong id="summaryRate">&pound;0.00</strong>
-          </article>
-          <article class="metric-card accent">
-            <span>Current total</span>
-            <strong id="summaryTotal">&pound;0.00</strong>
-          </article>
-          <article class="metric-card">
-            <span>Invoices made</span>
-            <strong id="summaryInvoices">0</strong>
-          </article>
-        </section>
-
-        <section class="main-grid">
-          <section class="panel entry-panel">
-            <div class="panel-heading">
-              <h2 id="entryFormTitle">Add Work Day</h2>
-              <button class="icon-button ghost hidden" id="cancelEdit" type="button" title="Cancel edit">
-                <i data-lucide="x"></i>
-                <span>Cancel</span>
-              </button>
+          <header class="product-banner shift-banner">
+            <div>
+              <h1>Unbilled total</h1>
+              <strong id="summaryTotal"></strong>
+              <div class="shift-rate"><i data-lucide="clock-3" aria-hidden="true"></i><span id="summaryHours"></span>
+                <button id="editRate" type="button" title="Change hourly rate"><span id="summaryRate"></span><i data-lucide="pencil" aria-hidden="true"></i></button>
+              </div>
             </div>
+            <button class="banner-action" id="newShift" type="button"><i data-lucide="plus" aria-hidden="true"></i>Log shift</button>
+          </header>
 
+          <dialog class="work-dialog" id="shiftDialog" aria-labelledby="entryFormTitle">
+            <header class="dialog-heading">
+              <h2 id="entryFormTitle">Log shift</h2>
+              <button class="close-work" id="cancelEdit" type="button" aria-label="Close shift form">×</button>
+            </header>
             <form id="entryForm" class="form-grid">
               <input id="entryId" type="hidden" />
 
@@ -126,7 +114,7 @@
               <label id="hoursWorkedLabel">
                 <span>Hours worked</span>
                 <span class="field-shell suffix-field">
-                  <input id="hoursWorked" type="number" min="0" step="0.25" inputmode="decimal" />
+                  <input id="hoursWorked" type="number" min="0.25" placeholder="0" step="0.25" inputmode="decimal" />
                   <span class="field-affix">hrs</span>
                 </span>
               </label>
@@ -135,40 +123,42 @@
                 <span>Fixed amount</span>
                 <span class="field-shell prefix-field">
                   <span class="field-affix" data-currency-symbol>£</span>
-                  <input id="fixedAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="22" />
+                  <input id="fixedAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" />
                 </span>
               </label>
 
-              <button class="primary-button" id="saveEntry" type="submit">
-                <i data-lucide="plus"></i>
-                <span>Add To Log</span>
-              </button>
+              <button class="primary-button" id="saveEntry" type="submit">Add to log</button>
+              <button class="quiet-action danger-text hidden" id="deleteShift" type="button"><i data-lucide="trash-2" aria-hidden="true"></i>Delete entry</button>
             </form>
-          </section>
+          </dialog>
 
-          <section class="panel log-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Current Log</h2>
-                <p id="logCount">0 work days</p>
+          <section class="product-panel shift-panel" aria-label="Work and invoices">
+            <div class="shift-toolbar">
+              <div class="view-switch" role="group" aria-label="Shift Logger views">
+                <button type="button" data-work-view="log" aria-pressed="true"><i data-lucide="list" aria-hidden="true"></i>Work log</button>
+                <button type="button" data-work-view="calendar" aria-pressed="false"><i data-lucide="calendar-days" aria-hidden="true"></i>Calendar</button>
+                <button type="button" data-work-view="history" aria-pressed="false"><i data-lucide="files" aria-hidden="true"></i>Invoices <span id="summaryInvoices"></span></button>
               </div>
-              <button class="icon-button ghost" id="clearLog" type="button" title="Clear current log">
-                <i data-lucide="rotate-ccw"></i>
-                <span>Clear</span>
-              </button>
+              <button class="secondary-button" type="button" id="newInvoice"><i data-lucide="receipt-text" aria-hidden="true"></i>Create invoice</button>
             </div>
 
-            <div class="log-list" id="logList"></div>
-            <div class="empty-state hidden" id="emptyLog">
-              <i data-lucide="calendar-clock"></i>
-              <p>No unbilled hours yet.</p>
+          <section data-work-panel="log" aria-label="Unbilled shifts">
+            <div class="shift-list-heading">
+              <h2 id="logCount"></h2>
+              <button class="quiet-action" id="clearLog" type="button"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Clear log</button>
+            </div>
+            <div id="logList"></div>
+            <div class="product-empty hidden" id="emptyLog">
+              <i data-lucide="calendar-clock" aria-hidden="true"></i>
+              <h2>Your work log is clear</h2>
+              <p>Log hours or a fixed charge to start your next invoice.</p>
             </div>
           </section>
 
-          <section class="panel calendar-panel">
+          <section class="calendar-panel hidden" data-work-panel="calendar" aria-label="Work calendar">
             <div class="panel-heading calendar-heading">
               <div>
-                <h2>Work Calendar</h2>
+                <h2 id="calendarMonthTitle"></h2>
                 <p id="calendarSummary">No worked days this month</p>
               </div>
               <div class="calendar-actions">
@@ -185,7 +175,7 @@
               </div>
             </div>
 
-            <div class="calendar-month" id="calendarMonthTitle"></div>
+
             <div class="calendar-legend" id="calendarLegend"></div>
             <div class="calendar-weekdays" aria-hidden="true">
               <span>Mon</span>
@@ -197,22 +187,40 @@
               <span>Sun</span>
             </div>
             <div class="calendar-grid" id="workCalendar" aria-label="Worked days calendar"></div>
+            <button class="quiet-action" id="logSelectedDate" type="button"></button>
             <div class="calendar-day-details hidden" id="calendarDayDetails"></div>
           </section>
 
-          <section class="panel invoice-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Create Invoice</h2>
-                <p id="invoiceHelp">Add hours first, then create an invoice when you are ready.</p>
-              </div>
+          <section class="hidden" data-work-panel="history" aria-label="Invoice history">
+            <div class="shift-list-heading">
+              <h2 id="historyCount"></h2>
+              <select id="invoiceFilter" aria-label="Filter invoices">
+                <option value="all">All invoices</option>
+                <option value="unpaid">Unpaid</option>
+                <option value="paid">Paid</option>
+              </select>
             </div>
+            <div id="historyList"></div>
+            <div class="product-empty hidden" id="emptyHistory">
+              <i data-lucide="files" aria-hidden="true"></i><h2>No invoices yet</h2><p>Invoices you create will appear here.</p>
+            </div>
+          </section>
+          </section>
 
+          <dialog class="work-dialog" id="invoiceDialog" aria-labelledby="invoiceTitle">
+            <header class="dialog-heading">
+              <h2 id="invoiceTitle">Create invoice</h2>
+              <button class="close-work" id="cancelInvoice" type="button" aria-label="Close invoice form">×</button>
+            </header>
             <form id="invoiceForm" class="form-grid">
               <label>
                 <span>Company to bill</span>
                 <select id="invoiceCompany" required></select>
               </label>
+              <div class="invoice-preview" aria-live="polite">
+                <div><strong id="invoiceTotal"></strong><p id="invoiceHelp"></p></div>
+                <button id="invoiceRate" class="quiet-action hidden" type="button">Set rate</button>
+              </div>
 
               <div class="two-column">
                 <label>
@@ -223,7 +231,7 @@
                   </span>
                 </label>
                 <label>
-                  <span>Next invoice number</span>
+                  <span>Invoice number</span>
                   <input id="invoiceNumber" type="text" readonly />
                 </label>
               </div>
@@ -233,231 +241,382 @@
                 <input id="billNote" type="text" placeholder="Thank you for your business" />
               </label>
 
-              <button class="primary-button" id="createInvoice" type="button">
-                <i data-lucide="receipt-text"></i>
-                <span>Create Invoice From Current Log</span>
-              </button>
+              <button class="primary-button" id="createInvoice" type="submit"><i data-lucide="receipt-text" aria-hidden="true"></i>Create invoice</button>
             </form>
-          </section>
-
-          <section class="panel history-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Invoice History</h2>
-                <p id="historyCount">0 invoices</p>
-              </div>
-            </div>
-
-            <div class="history-list" id="historyList"></div>
-            <div class="empty-state hidden" id="emptyHistory">
-              <i data-lucide="archive"></i>
-              <p>No invoices created yet.</p>
-            </div>
-          </section>
-        </section>
+          </dialog>
         </div>
 
         <section class="plexpoint-content hidden" id="plexpointContent" aria-label="PlexPoint payment manager">
           <p class="plexpoint-notice hidden" id="plexpointNotice" role="status"></p>
-          <section class="panel plexpoint-signin hidden" id="plexSigninPanel">
+          <section class="plexpoint-signin hidden" id="plexSigninPanel">
             <div class="plexpoint-signin-mark" aria-hidden="true"><img src="icons/plexpoint-pay-logo.png?v=2" alt="" /></div>
-            <div class="plexpoint-signin-copy"><p class="eyebrow">PlexPoint admin</p><h2>Your payment manager is ready</h2><p>Sign in with Plex to view customers, record payments, and manage plans from one place.</p><button class="primary-button plex-signin-button" id="plexSigninButton" type="button"><i data-lucide="log-in"></i> Continue with Plex</button></div>
+            <div class="plexpoint-signin-copy">
+              <p class="eyebrow">PlexPoint admin</p>
+              <h1>Member billing</h1>
+              <p>Sign in with Plex to see who’s due, record payments and manage memberships.</p>
+              <button class="banner-action" id="plexSigninButton" type="button"><i data-lucide="log-in" aria-hidden="true"></i>Continue with Plex</button>
+            </div>
           </section>
           <div class="plexpoint-live-content hidden" id="plexLiveContent">
-            <details class="plex-billing-summary" open><summary>Billing overview</summary><section class="plexpoint-metrics" aria-label="PlexPoint payment summary">
-              <article class="metric-card"><span>Monthly revenue</span><strong id="plexMonthlyRevenue">—</strong></article>
-              <article class="metric-card"><span>Active customers</span><strong id="plexActiveCustomers">—</strong></article>
-              <article class="metric-card"><span>Due soon</span><strong id="plexDueSoonTotal">—</strong></article>
-              <article class="metric-card accent"><span>Overdue</span><strong id="plexOverdueTotal">—</strong></article>
-            </section></details>
+            <header class="product-banner plex-banner">
+              <div>
+                <h1>Monthly revenue</h1>
+                <strong id="plexMonthlyRevenue">—</strong>
+                <p><i data-lucide="users" aria-hidden="true"></i><span id="plexActiveCustomers"></span></p>
+              </div>
+              <div class="billing-counts" role="group" aria-label="Filter members by due date">
+                <button type="button" data-plex-filter="overdue" aria-pressed="false">
+                  <span><i data-lucide="clock-alert" aria-hidden="true"></i>Overdue</span><strong id="plexOverdueTotal">—</strong>
+                </button>
+                <button type="button" data-plex-filter="soon" aria-pressed="false" title="Due today or within seven days">
+                  <span><i data-lucide="calendar-days" aria-hidden="true"></i>Due soon</span><strong id="plexDueSoonTotal">—</strong>
+                </button>
+              </div>
+            </header>
             <section class="plexpoint-manager-grid">
-            <section class="panel plexpoint-table-panel">
-              <div class="panel-heading"><div><h2>Members</h2><p>See who’s due and log payments you’ve received.</p></div></div>
-              <input class="plex-search" id="plexSearch" type="search" aria-label="Search customers" placeholder="Name, email, or Plex username" />
+            <section class="product-panel plexpoint-table-panel">
+              <div class="members-toolbar">
+                <h2>Members <span id="memberCount"></span></h2>
+                <button class="quiet-action" id="refreshMembers" type="button" title="Refresh members" aria-label="Refresh members"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+                <label class="member-search">
+                  <i data-lucide="search" aria-hidden="true"></i>
+                  <input class="plex-search" id="plexSearch" type="search" aria-label="Search members" placeholder="Name, email or username" />
+                </label>
+                <select id="memberFilter" aria-label="Filter members">
+                  <option value="all">All members</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="soon">Due soon</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="paid">Paid</option>
+                  <option value="other">Other plans</option>
+                </select>
+              </div>
               <div class="plex-table-wrap"><table class="plex-payment-table" id="plexPaymentTable"><thead><tr><th aria-sort="none"><button class="plex-sort-button" type="button" data-plex-sort="customer">Customer <span aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="plex-sort-button" type="button" data-plex-sort="plan">Plan <span aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="plex-sort-button" type="button" data-plex-sort="status">Status <span aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="plex-sort-button" type="button" data-plex-sort="due">Next due <span aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="plex-sort-button" type="button" data-plex-sort="outstanding">Outstanding <span aria-hidden="true">↕</span></button></th><th scope="col"><span class="sr-only">Payment</span></th></tr></thead><tbody id="plexUserRows"></tbody></table></div>
               <ul class="plex-member-cards" id="plexMemberCards" aria-label="PlexPoint members"></ul>
-              <div class="empty-state hidden" id="plexEmptyUsers"><i data-lucide="users"></i><p>No PlexPoint users found.</p></div>
+              <div class="product-empty hidden" id="plexEmptyUsers"><i data-lucide="users" aria-hidden="true"></i><h2>No matching members</h2><button class="quiet-action" id="resetMembers" type="button">Show all members</button></div>
             </section>
-            <aside class="plexpoint-detail-panel">
-              <div id="plexEmptyDetail" class="panel empty-state"><i data-lucide="mouse-pointer-click"></i><p>Select a customer to manage their plan and payments.</p></div>
-              <div id="plexDetail" class="hidden" tabindex="-1">
-                <section class="panel plex-detail-card plex-plan-card"><div class="plex-customer-heading"><div><p class="eyebrow">Customer</p><h2 id="plexCustomerName">—</h2><p id="plexCustomerEmail"></p></div><div class="plex-customer-meta"><span class="status-badge" id="plexCustomerStatus">—</span></div></div><p class="plex-arrears hidden" id="plexArrears" aria-live="polite"></p><form class="plex-form" id="plexPlanForm"><label>Plan<span class="plex-tier-picker plex-custom-picker" id="plexTierPicker" data-picker="tier"><select id="plexTier" required></select><button class="plex-picker-trigger" type="button" aria-expanded="false"></button><div class="plex-picker-menu" role="listbox"></div></span></label><label>Access<span class="plex-access-picker plex-custom-picker" id="plexAccessPicker" data-access="enabled" data-picker="access"><select id="plexAccess"><option value="enabled">Enabled</option><option value="pending">Pending</option><option value="suspended">Suspended</option><option value="cancelled">Cancelled</option></select><button class="plex-picker-trigger" type="button" aria-expanded="false"></button><div class="plex-picker-menu" role="listbox"></div></span></label><div class="plex-form-grid"><label>Plan starts<input id="plexStartsOn" type="date" required /></label><label>Next due<input id="plexNextDueOn" type="date" required /></label></div><button class="primary-button plex-save-membership" type="submit"><i data-lucide="save"></i> Save membership</button></form></section>
-                <form class="panel plex-detail-card plex-form" id="plexPaymentForm"><h3 id="plexPaymentFormTitle">Record payment</h3><div class="plex-form-grid"><label>Amount (£)<input id="plexAmount" type="number" min="0.01" step="0.01" required /></label><label>Months covered<select id="plexMonths"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option></select></label><label>Method<span class="plex-method-picker plex-custom-picker" id="plexMethodPicker" data-method="bank_transfer" data-picker="method"><select id="plexMethod"><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="paypal">PayPal</option><option value="other">Other</option></select><button class="plex-picker-trigger" type="button" aria-expanded="false"></button><div class="plex-picker-menu" role="listbox"></div></span></label><label>Date paid<input id="plexReceivedOn" type="date" required /></label></div><label>Reference <small>Optional</small><input id="plexReference" maxlength="80" /></label><div class="plex-payment-submit"><button class="primary-button plex-record-payment" type="submit"><i data-lucide="credit-card"></i><span id="plexPaymentSubmitText">Record payment</span></button><button class="secondary-button hidden" id="plexCancelPaymentEdit" type="button">Cancel</button></div></form>
-                <section class="panel plex-detail-card plex-history"><h3>Past payments</h3><div id="plexPaymentHistory"></div></section>
+            <aside class="product-panel hidden" id="plexDetail" tabindex="-1" aria-labelledby="plexCustomerName">
+              <header class="member-heading">
+                <div><h2 id="plexCustomerName"></h2><p id="plexCustomerEmail"></p></div>
+                <span class="status-badge" id="plexCustomerStatus"></span>
+                <button type="button" class="close-work" id="closeMember" aria-label="Close member details">×</button>
+              </header>
+              <p class="plex-arrears hidden" id="plexArrears" aria-live="polite"></p>
+              <div class="view-switch" role="group" aria-label="Member details">
+                <button type="button" data-member-view="plexPlanForm" aria-pressed="true">Membership</button>
+                <button type="button" data-member-view="plexPaymentForm" aria-pressed="false">Payment</button>
+                <button type="button" data-member-view="memberHistory" aria-pressed="false">History</button>
               </div>
+              <form class="plex-form" id="plexPlanForm">
+                <div class="plex-choice">
+                  <span id="plexTierLabel">Plan</span>
+                  <div class="plex-tier-picker plex-custom-picker" id="plexTierPicker" data-picker="tier">
+                    <select id="plexTier" hidden></select>
+                    <button class="plex-picker-trigger" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="plexTierOptions" aria-labelledby="plexTierLabel plexTierValue"></button>
+                    <div class="plex-picker-menu" role="listbox" id="plexTierOptions" aria-labelledby="plexTierLabel"></div>
+                  </div>
+                </div>
+                <div class="plex-choice">
+                  <span id="plexAccessLabel">Access</span>
+                  <div class="plex-access-picker plex-custom-picker" id="plexAccessPicker" data-picker="access">
+                    <select id="plexAccess" hidden>
+                      <option value="enabled">Enabled</option>
+                      <option value="pending">Pending</option>
+                      <option value="suspended">Suspended</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                    <button class="plex-picker-trigger" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="plexAccessOptions" aria-labelledby="plexAccessLabel plexAccessValue"></button>
+                    <div class="plex-picker-menu" role="listbox" id="plexAccessOptions" aria-labelledby="plexAccessLabel"></div>
+                  </div>
+                </div>
+                <div class="plex-form-grid">
+                  <label>Plan starts<input id="plexStartsOn" type="date" required /></label>
+                  <label>Next due<input id="plexNextDueOn" type="date" required /></label>
+                </div>
+                <button class="primary-button plex-save-membership" type="submit"><i data-lucide="save"></i> Save membership</button>
+              </form>
+              <form class="plex-form hidden" id="plexPaymentForm">
+                <h3 id="plexPaymentFormTitle">Record payment</h3>
+                <div class="plex-form-grid">
+                  <label>Amount (£)<input id="plexAmount" type="number" min="0.01" step="0.01" required /></label>
+                  <label id="plexMonthsLabel">Months covered
+                    <select id="plexMonths">
+                      <option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option>
+                    </select>
+                  </label>
+                  <div class="plex-choice">
+                    <span id="plexMethodLabel">Method</span>
+                    <div class="plex-method-picker plex-custom-picker" id="plexMethodPicker" data-picker="method">
+                      <select id="plexMethod" hidden>
+                        <option value="bank_transfer">Bank transfer</option>
+                        <option value="cash">Cash</option>
+                        <option value="card">Card</option>
+                        <option value="paypal">PayPal</option>
+                        <option value="other">Other</option>
+                      </select>
+                      <button class="plex-picker-trigger" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="plexMethodOptions" aria-labelledby="plexMethodLabel plexMethodValue"></button>
+                      <div class="plex-picker-menu" role="listbox" id="plexMethodOptions" aria-labelledby="plexMethodLabel"></div>
+                    </div>
+                  </div>
+                  <label>Date paid<input id="plexReceivedOn" type="date" required /></label>
+                </div>
+                <label><span>Reference (optional)</span><input id="plexReference" maxlength="80" /></label>
+                <div class="plex-payment-submit">
+                  <button class="primary-button plex-record-payment" type="submit"><i data-lucide="credit-card"></i><span id="plexPaymentSubmitText">Record payment</span></button>
+                  <button class="secondary-button hidden" id="plexCancelPaymentEdit" type="button">Cancel</button>
+                </div>
+              </form>
+              <section class="plex-history hidden" id="memberHistory"><h3>Past payments</h3><div id="plexPaymentHistory"></div></section>
             </aside>
             </section>
           </div>
-          <dialog class="plex-quick-dialog" id="plexQuickDialog" aria-labelledby="plexQuickTitle">
-  <form id="plexQuickForm"><p class="eyebrow">PlexPoint Billing</p><h2 id="plexQuickTitle">Mark paid</h2>
-  <p id="plexQuickMember"></p><div class="plex-quick-preview" id="plexQuickPreview"></div>
-  <p id="plexQuickStatus" role="status"></p>
-  <button class="primary-button" type="submit" id="plexQuickConfirm">Confirm received</button>
-  <div class="plex-quick-footer"><button class="secondary-button" type="button" id="plexQuickCancel" autofocus>Cancel</button>
-  <button class="secondary-button" type="button" id="plexQuickMore">More options</button></div></form></dialog>
+          <dialog class="action-dialog plex-quick-dialog" id="plexQuickDialog" aria-labelledby="plexQuickTitle plexQuickMember">
+            <form id="plexQuickForm">
+              <header>
+                <p class="eyebrow">PlexPoint billing</p>
+                <h2 id="plexQuickTitle">Mark paid</h2>
+              </header>
+              <p id="plexQuickMember"></p>
+              <div class="plex-quick-preview" id="plexQuickPreview"></div>
+              <p id="plexQuickStatus" role="status"></p>
+              <button class="primary-button" type="submit" id="plexQuickConfirm">Confirm received</button>
+              <div class="settings-actions">
+                <button class="secondary-button" type="button" id="plexQuickCancel" autofocus>Cancel</button>
+                <button class="secondary-button" type="button" id="plexQuickMore">More options</button>
+              </div>
+            </form>
+          </dialog>
         </section>
 
         <section class="money-owed-content hidden" id="moneyOwedContent" aria-label="Debt tracker">
-          <section class="money-owed-metrics" aria-label="Debt tracker summary">
-            <article class="metric-card accent"><span>Total owed</span><strong id="owedTotal">£0.00</strong></article>
-            <article class="metric-card"><span>People owing</span><strong id="owedPeople">0</strong></article>
-          </section>
-          <section class="money-owed-grid">
-            <form class="panel money-owed-form" id="moneyOwedForm">
-              <div class="panel-heading"><h2>Add debt</h2></div>
-              <label>Person<input id="owedPerson" type="text" maxlength="80" list="owedPeopleOptions" placeholder="Their name" required /></label>
-              <datalist id="owedPeopleOptions"></datalist>
-              <label>Amount<input id="owedAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required /></label>
-              <label>Reason <small>Optional</small><input id="owedReason" type="text" maxlength="160" placeholder="What the money is for" /></label>
-              <button class="primary-button" type="submit"><i data-lucide="plus"></i>Add debt</button>
-            </form>
-            <section class="panel money-owed-list-panel">
-              <div class="panel-heading"><div><h2>People who owe you</h2><p id="owedCount">0 people</p></div></div>
-              <div class="money-owed-scroll">
-                <div class="money-owed-list" id="moneyOwedList"></div>
-                <div class="empty-state" id="moneyOwedEmpty"><i data-lucide="hand-coins"></i><p>No debts yet.</p></div>
+          <header class="owed-summary">
+            <div>
+              <h1>Total owed to you</h1>
+              <strong id="owedTotal"></strong>
+              <p><i data-lucide="users" aria-hidden="true"></i><span id="owedPeople"></span></p>
+            </div>
+            <button type="button" class="owed-button" id="openOwedForm"><i data-lucide="plus" aria-hidden="true"></i>Add debt</button>
+          </header>
+
+          <section class="owed-people" aria-label="People">
+            <div class="owed-toolbar">
+              <div class="owed-tabs" role="group" aria-label="Show people">
+                <button type="button" id="owedOpen" aria-pressed="true">Outstanding</button>
+                <button type="button" id="owedSettled" aria-pressed="false">Settled</button>
               </div>
+              <label class="owed-search">
+                <i data-lucide="search" aria-hidden="true"></i>
+                <input type="search" id="owedSearch" aria-label="Search by name or reason" placeholder="Name or reason" />
+              </label>
+              <label class="owed-sort">
+                <i data-lucide="arrow-up-down" aria-hidden="true"></i>
+                <select id="owedSort" aria-label="Sort people">
+                  <option value="balance">Highest balance</option>
+                  <option value="name">Name A–Z</option>
+                  <option value="new">Newest first</option>
+                  <option value="old">Oldest first</option>
+                </select>
+              </label>
+            </div>
+            <div id="moneyOwedList"></div>
+            <div class="owed-empty" id="moneyOwedEmpty" role="status"></div>
+          </section>
+
+          <dialog class="owed-dialog" id="moneyOwedDetail" aria-labelledby="owedDetailPerson">
+            <header class="owed-heading">
+              <div id="owedAvatar"></div>
+              <div>
+                <h2 id="owedDetailPerson"></h2>
+                <button type="button" id="owedChangeDate" class="owed-link"><i data-lucide="calendar-days" aria-hidden="true"></i><span id="owedDateLabel"></span><i data-lucide="pencil" aria-hidden="true"></i></button>
+              </div>
+              <button class="owed-close" type="button" data-dismiss aria-label="Close details" autofocus>×</button>
+            </header>
+            <p id="owedDetailStatus" role="status"></p>
+            <div class="owed-balance">
+              <span id="owedBalanceLabel">Still owed</span><strong id="owedBalance"></strong>
+            </div>
+            <div class="owed-actions">
+              <button class="owed-button" type="button" id="openOwedPayment"><i data-lucide="banknote" aria-hidden="true"></i>Record payment</button>
+              <button class="owed-button subdued" type="button" id="openOwedItem"><i data-lucide="plus" aria-hidden="true"></i>Add amount</button>
+            </div>
+            <section id="owedItems">
+              <h3>Outstanding items</h3>
+              <div id="owedItemBreakdown"></div>
+              <details id="owedPaid"><summary>Paid items</summary><div id="owedPaidItems"></div></details>
             </section>
-            <aside class="panel money-owed-detail" id="moneyOwedDetail">
-              <div class="empty-state" id="owedDetailEmpty"><i data-lucide="mouse-pointer-click"></i><p>Select a person to record a payment or update their debt.</p></div>
-              <div class="hidden" id="owedDetailContent">
-                <header class="owed-detail-heading">
-                  <h2 id="owedDetailPerson"></h2>
-                  <form class="owed-date-form" id="owedCreatedDateForm">
-                    <label>Date created<input id="owedCreatedDate" type="date" max="9999-12-31" required /></label>
-                    <button class="secondary-button" type="submit">Save date</button>
-                  </form>
-                </header>
-                <div class="owed-detail-actions">
-                  <form class="money-payment-form owed-action-card" id="owedAddToTabForm"><div class="owed-action-heading"><span class="owed-action-icon"><i data-lucide="plus"></i></span><div><h3 id="owedItemFormTitle">Add another amount</h3><p id="owedItemFormCopy">Keep a separate record for each thing.</p></div></div><label>Amount<input id="owedAddToTabAmount" type="number" min="0.01" step="0.01" required /></label><label>Reason <small>Optional</small><input id="owedAddToTabReason" type="text" maxlength="160" placeholder="What this amount is for" /></label><div class="owed-payment-submit"><button class="secondary-button" type="submit"><i data-lucide="plus"></i><span id="owedItemSubmitText">Add amount</span></button><button class="secondary-button hidden" type="button" id="cancelOwedItemEdit">Cancel</button></div></form>
-                  <form class="money-payment-form owed-action-card" id="moneyPaymentForm"><div class="owed-action-heading"><span class="owed-action-icon"><i data-lucide="credit-card"></i></span><div><h3 id="owedPaymentFormTitle">Record payment</h3><p>Apply it to the specific thing they paid for.</p></div></div><label>Apply payment to<select id="owedPaymentItem" required><option value="">Select what this payment is for</option></select></label><label>Amount<input id="owedPaymentAmount" type="number" min="0.01" step="0.01" required /></label><label>Date paid<input id="owedPaymentDate" type="date" required /></label><div class="owed-payment-submit"><button class="primary-button" type="submit"><i data-lucide="credit-card"></i><span id="owedPaymentSubmitText">Record payment</span></button><button class="secondary-button hidden" type="button" id="cancelOwedPaymentEdit">Cancel</button></div></form>
-                </div>
-                <section class="money-owed-items"><div class="owed-history-heading"><div><h3>What they owe for</h3></div></div><div class="owed-item-breakdown" id="owedItemBreakdown"></div></section>
-                <section class="money-payment-history"><div class="owed-history-heading"><div><h3>Payment history</h3></div><button class="ghost danger-text owed-remove-button" type="button" id="deleteOwedDebt"><i data-lucide="trash-2"></i>Remove debt</button></div><div id="owedPaymentHistory"></div></section>
+            <details id="owedHistory"><summary>Payment history</summary><div id="owedPaymentHistory"></div></details>
+            <button class="owed-link" type="button" id="deleteOwedDebt"><i data-lucide="trash-2" aria-hidden="true"></i>Delete record</button>
+          </dialog>
+
+          <dialog class="owed-dialog" id="owedEditor" aria-labelledby="owedEditorTitle">
+            <header class="owed-heading">
+              <div><h2 id="owedEditorTitle"></h2><p id="owedEditorPerson"></p></div>
+              <button class="owed-close" type="button" data-dismiss aria-label="Close form">×</button>
+            </header>
+            <form id="moneyOwedForm">
+              <div id="owedNameField">
+                <label for="owedPerson">Person</label>
+                <input id="owedPerson" type="text" maxlength="80" placeholder="Enter a name" required autocomplete="off"
+                  role="combobox" aria-autocomplete="list" aria-controls="owedPeopleOptions" aria-expanded="false" aria-describedby="owedNameHint" />
+                <ul id="owedPeopleOptions" class="hidden" role="listbox" aria-label="Existing people"></ul>
+                <p id="owedNameHint" role="status"></p>
               </div>
-            </aside>
-          </section>
+              <label><span>Amount</span>
+                <span class="owed-amount"><b aria-hidden="true"></b><input id="owedAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required /></span>
+              </label>
+              <label><span>Reason <small>(optional)</small></span><input id="owedReason" type="text" maxlength="160" placeholder="What was it for?" /></label>
+              <label><span>Item created</span>
+                <input id="owedItemDate" type="date" min="0001-01-01" max="9999-12-31" aria-describedby="owedDateHint" />
+                <small id="owedDateHint"></small>
+              </label>
+              <button class="owed-button" type="submit" id="owedSubmit"></button>
+            </form>
+            <form id="moneyPaymentForm">
+              <label><span>Payment for</span><select id="owedPaymentItem"></select></label>
+              <div>
+                <label><span>Amount received</span>
+                  <span class="owed-amount"><b aria-hidden="true"></b><input id="owedPaymentAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" aria-describedby="owedPaymentPreview" required /></span>
+                </label>
+                <button type="button" class="owed-link" id="owedPayFull"></button>
+                <p id="owedPaymentPreview" role="status"></p>
+              </div>
+              <label><span>Date paid</span><input id="owedPaymentDate" type="date" required max="9999-12-31" /></label>
+              <button class="owed-button" type="submit" id="owedPaymentSubmitText"></button>
+            </form>
+            <form id="owedCreatedDateForm">
+              <label><span>Record start date</span><input id="owedCreatedDate" type="date" max="9999-12-31" required /></label>
+              <button class="owed-button" type="submit">Save date</button>
+            </form>
+            <button class="owed-link" type="button" data-dismiss>Cancel</button>
+          </dialog>
         </section>
       </main>
     </div>
 
-    <div class="settings-backdrop hidden" id="settingsOverlay" aria-hidden="true">
-      <aside class="settings-menu" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-        <div class="settings-header">
-          <div>
-            <p class="eyebrow" id="settingsEyebrow">Shift Logger</p>
-            <h2 id="settingsTitle">Settings</h2>
-          </div>
-          <button class="icon-only ghost" id="closeSettings" type="button" title="Close settings">
-            <i data-lucide="x"></i>
-          </button>
+    <dialog class="settings-menu" id="settingsOverlay" aria-labelledby="settingsEyebrow settingsTitle">
+      <header class="settings-header">
+        <div>
+          <p class="eyebrow" id="settingsEyebrow">Shift Logger</p>
+          <h2 id="settingsTitle">Settings</h2>
         </div>
+        <button class="close-work" id="closeSettings" type="button" aria-label="Close settings" autofocus>×</button>
+      </header>
 
-        <form id="settingsForm" class="settings-form">
-          <section class="settings-section" id="googleAccountSection">
-            <h3>Google Account</h3>
-            <div class="account-card">
-              <div class="account-avatar" id="accountAvatar">
-                <i data-lucide="user"></i>
+      <div class="settings-body">
+        <div class="settings-nav" id="settingsNav" role="group" aria-label="Settings sections">
+          <button type="button" aria-controls="rateSettings"><i data-lucide="clock" aria-hidden="true"></i>Rates</button>
+          <button type="button" aria-controls="companySettings"><i data-lucide="building-2" aria-hidden="true"></i>Companies</button>
+          <button type="button" aria-controls="invoiceSettings"><i data-lucide="receipt-text" aria-hidden="true"></i>Invoices</button>
+          <button type="button" aria-controls="googleAccountSection"><i data-lucide="user-round" aria-hidden="true"></i>Account</button>
+          <button type="button" aria-controls="plexMembersSettings"><i data-lucide="users-round" aria-hidden="true"></i>Members</button>
+          <button type="button" aria-controls="plexImportSettings"><i data-lucide="user-plus" aria-hidden="true"></i>Import</button>
+          <button type="button" aria-controls="plexDemoSettings"><i data-lucide="flask-conical" aria-hidden="true"></i>Demo</button>
+        </div>
+        <div class="settings-content" id="settingsContent" role="region" aria-label="Settings options" tabindex="0">
+          <form id="settingsForm">
+            <section class="settings-section" id="rateSettings">
+              <h3>Pay rates</h3>
+              <div class="settings-pair">
+                <label><span>Currency</span>
+                  <select id="currency">
+                    <option value="GBP">GBP</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="CAD">CAD</option>
+                    <option value="AUD">AUD</option>
+                  </select>
+                </label>
+                <label><span>Hourly rate</span>
+                  <span class="field-shell rate-field">
+                    <span class="field-affix" data-currency-symbol>£</span>
+                    <input id="defaultRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" />
+                    <span class="field-affix">/hr</span>
+                  </span>
+                </label>
               </div>
-              <div>
-                <strong id="accountName">Not signed in</strong>
-                <span id="accountEmail">Sign in to sync your hours automatically.</span>
-              </div>
-            </div>
-            <div class="google-actions">
-              <div class="google-button-shell" id="googleButton"></div>
-              <button class="icon-button secondary hidden" id="syncNowGoogle" type="button" title="Sync now">
-                <i data-lucide="cloud-upload"></i>
-                <span>Sync now</span>
-              </button>
-              <button class="icon-button ghost hidden" id="signOutGoogle" type="button" title="Sign out">
-                <i data-lucide="log-out"></i>
-                <span>Sign out</span>
-              </button>
-            </div>
-            <p class="settings-note" id="googleStatus">Google sign-in is ready. Your data will sync after permission.</p>
-          </section>
-
-          <section class="settings-section debt-tracker-settings">
-            <h3>Debt Tracker</h3>
-            <label>
-              <span>Currency</span>
-              <select id="moneyOwedCurrency">
-                <option value="GBP">GBP</option>
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="CAD">CAD</option>
-                <option value="AUD">AUD</option>
-              </select>
-            </label>
-          </section>
-
-          <section class="settings-section">
-            <h3>Appearance</h3>
-            <label class="toggle-row">
-              <span class="toggle-copy">
-                <strong>Dark mode</strong>
-                <small>Use a darker app look.</small>
-              </span>
-              <input id="darkMode" type="checkbox" />
-              <span class="toggle-switch" aria-hidden="true"></span>
-            </label>
-          </section>
-
-          <section class="settings-section work-billing-settings">
-            <h3>Companies</h3>
-            <div class="company-add-row">
-              <label>
-                <span>Company name</span>
-                <input id="newCompanyName" type="text" placeholder="Company name" autocomplete="organization" />
+              <label><span>Daily wage <small>(optional)</small></span>
+                <span class="field-shell rate-field">
+                  <span class="field-affix" data-currency-symbol>£</span>
+                  <input id="dailyRate" type="number" min="0.01" step="0.01" inputmode="decimal" aria-describedby="dailyRateHelp" placeholder="Hourly rate × 8" />
+                  <span class="field-affix">/day</span>
+                </span>
+                <small id="dailyRateHelp">Leave blank to use 8 × your hourly rate. For fixed charges, any remainder after full days counts as half a day.</small>
               </label>
-              <button class="icon-button secondary" id="addCompany" type="button" title="Add company">
-                <i data-lucide="plus"></i>
-                <span>Add</span>
+              <label class="settings-divider"><span>Default work description</span>
+                <input id="defaultWork" type="text" placeholder="Manual Labour" />
+              </label>
+            </section>
+
+            <section class="settings-section" id="companySettings">
+              <h3>Companies</h3>
+              <div class="settings-row">
+                <label><span>Company name</span>
+                  <input id="newCompanyName" type="text" placeholder="New company" autocomplete="organization" maxlength="80" />
+                </label>
+                <button class="primary-button" id="addCompany" type="button" aria-label="Add company">
+                  <i data-lucide="plus" aria-hidden="true"></i>Add
+                </button>
+              </div>
+              <div class="company-list" id="companiesList"></div>
+            </section>
+
+            <section class="settings-section" id="invoiceSettings">
+              <h3>Invoice details</h3>
+              <div class="settings-pair">
+                <label><span>Business name</span><input id="businessName" type="text" autocomplete="organization" /></label>
+                <label><span>Your name</span><input id="yourName" type="text" autocomplete="name" /></label>
+                <label><span>Email or phone</span><input id="businessContact" type="text" placeholder="you@example.com" autocomplete="email" /></label>
+                <label><span>Next invoice number</span><input id="nextInvoiceNumber" type="text" placeholder="1" /></label>
+              </div>
+              <h3 class="settings-divider">Bank details</h3>
+              <label><span>Name on account</span><input id="bankName" type="text" /></label>
+              <div class="settings-pair">
+                <label><span>Account number</span><input id="accountNumber" type="text" inputmode="numeric" /></label>
+                <label><span>Sort code</span><input id="sortCode" type="text" inputmode="numeric" /></label>
+              </div>
+            </section>
+
+            <section class="settings-section" id="googleAccountSection">
+              <h3>Google account</h3>
+              <div class="account-card">
+                <div class="account-avatar" id="accountAvatar" aria-hidden="true"><i data-lucide="user-round"></i></div>
+                <div>
+                  <strong id="accountName">Not signed in</strong>
+                  <span id="accountEmail"></span>
+                </div>
+              </div>
+              <div class="google-actions">
+                <div class="google-button-shell" id="googleButton"></div>
+                <button class="icon-button secondary hidden" id="syncNowGoogle" type="button">
+                  <i data-lucide="refresh-cw" aria-hidden="true"></i>Sync now
+                </button>
+                <button class="icon-button ghost hidden" id="signOutGoogle" type="button">
+                  <i data-lucide="log-out" aria-hidden="true"></i>Sign out
+                </button>
+              </div>
+              <p class="settings-note" id="googleStatus" role="status"></p>
+            </section>
+
+            <section class="settings-section settings-divider" id="dotsSettings">
+              <h3>ChatGPT Dots</h3>
+              <p class="settings-note" id="dotsStatus" role="status">Sign in to connect your synced debts.</p>
+              <div class="hidden" id="dotsConsent">
+                <strong>Allow ChatGPT to manage your debts?</strong>
+                <p>ChatGPT can read, add, edit and delete people, items and payments, including settled records. It can also change the tracker currency. It can’t move money or access your invoices or shifts.</p>
+                <p>Only approve a connection you started. This replaces any existing connection.</p>
+                <div class="settings-actions">
+                  <button type="button" class="secondary-button" id="dotsDeny">Cancel</button>
+                  <button type="button" class="primary-button" id="dotsAllow">Allow ChatGPT</button>
+                </div>
+              </div>
+              <button type="button" class="secondary-button hidden" id="dotsDisconnect">
+                <i data-lucide="unlink" aria-hidden="true"></i>Disconnect ChatGPT
               </button>
-            </div>
-            <div class="company-list" id="companiesList"></div>
-          </section>
-
-          <section class="settings-section work-billing-settings">
-            <h3>Your Bill Details</h3>
-            <label>
-              <span>Business / heading</span>
-              <input id="businessName" type="text" autocomplete="organization" />
-            </label>
-            <label>
-              <span>Your name</span>
-              <input id="yourName" type="text" autocomplete="name" />
-            </label>
-            <label>
-              <span>Email / phone</span>
-              <input id="businessContact" type="text" placeholder="you@example.com" autocomplete="email" />
-            </label>
-          </section>
-
-          <section class="settings-section work-billing-settings">
-            <h3>Bank Details</h3>
-            <label>
-              <span>Name on account</span>
-              <input id="bankName" type="text" />
-            </label>
-            <label>
-              <span>Account number</span>
-              <input id="accountNumber" type="text" inputmode="numeric" />
-            </label>
-            <label>
-              <span>Sort code</span>
-              <input id="sortCode" type="text" inputmode="numeric" />
-            </label>
-          </section>
-
-          <section class="settings-section work-billing-settings">
-            <h3>Defaults</h3>
-            <div class="two-column">
-              <label>
-                <span>Currency</span>
-                <select id="currency">
+            </section>
+            <section class="settings-section settings-divider" id="debtCurrencySettings">
+              <label class="settings-option">
+                <span>Debt currency<small>Changing currency keeps the same amounts.</small></span>
+                <select id="moneyOwedCurrency">
                   <option value="GBP">GBP</option>
                   <option value="USD">USD</option>
                   <option value="EUR">EUR</option>
@@ -465,72 +624,91 @@
                   <option value="AUD">AUD</option>
                 </select>
               </label>
-              <label>
-                <span>Hourly rate</span>
-                <span class="field-shell prefix-field rate-field">
-                  <span class="field-affix" data-currency-symbol>£</span>
-                  <input id="defaultRate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="53" />
-                  <span class="field-affix">/hr</span>
-                </span>
-              </label>
-            </div>
-            <label>
-              <span>Daily wage</span>
-              <span class="field-shell prefix-field rate-field">
-                <span class="field-affix" data-currency-symbol>£</span>
-                <input id="dailyRate" type="number" min="0.01" step="0.01" inputmode="decimal" aria-describedby="dailyRateHelp" placeholder="Use hourly rate × 8" />
-                <span class="field-affix">/day</span>
-              </span>
-              <small id="dailyRateHelp">Leave blank to use 8 × your hourly rate. Combined fixed charges count as full days plus half a day for any remainder.</small>
-            </label>
-            <label>
-              <span>Default work</span>
-              <input id="defaultWork" type="text" placeholder="Manual Labour" />
-            </label>
-            <label>
-              <span>Next invoice number</span>
-              <input id="nextInvoiceNumber" type="text" placeholder="1" />
-            </label>
-          </section>
+            </section>
+          </form>
 
-          <button class="primary-button" id="settingsDone" type="button">
-            <i data-lucide="check"></i>
-            <span>Done</span>
-          </button>
-        </form>
-
-        <div class="settings-form hidden" id="plexpointSettings" aria-hidden="true">
-          <section class="settings-section plexpoint-import-settings">
-            <div class="plexpoint-settings-heading">
-              <img class="plexpoint-settings-mark" src="icons/plexpoint-pay-logo.png?v=2" alt="" />
-              <div>
-                <h3>Import from Overseerr</h3>
-                <p>Choose exactly which Overseerr users to add to the PlexPoint payment manager.</p>
+          <div class="hidden" id="plexpointSettings">
+            <section class="settings-section" id="plexMembersSettings">
+              <div class="settings-row">
+                <h3>Manage members</h3>
+                <button class="icon-only ghost" id="plexUsersLoad" type="button" title="Refresh members" aria-label="Refresh members">
+                  <i data-lucide="refresh-cw" aria-hidden="true"></i>
+                </button>
               </div>
-            </div>
-            <button class="secondary-button plexpoint-import-load" id="plexImportLoad" type="button"><i data-lucide="refresh-cw"></i> Load users</button>
-            <p class="settings-note" id="plexImportStatus" role="status"></p>
-            <div class="plexpoint-import-list hidden" id="plexImportList"></div>
-            <div class="plexpoint-import-footer hidden" id="plexImportFooter"><label><input id="plexImportAll" type="checkbox" /> Select all available</label><button class="primary-button" id="plexImportSave" type="button"><i data-lucide="user-plus"></i> Import selected</button></div>
-          </section>
-          <section class="settings-section plexpoint-user-settings">
-            <div><h3>Manage payment users</h3><p>Rename a customer or remove them from the active payment manager.</p></div>
-            <button class="secondary-button plexpoint-import-load" id="plexUsersLoad" type="button"><i data-lucide="refresh-cw"></i> Refresh users</button>
-            <div class="plexpoint-managed-users" id="plexManagedUsers"></div>
-          </section>
-          <section class="settings-section plexpoint-demo-settings">
-            <div><h3>Add demo customers</h3><p>Add 48 realistic demo accounts with active paid plans worth £200.00 per month in total.</p></div>
-            <button class="secondary-button plexpoint-import-load" id="plexDemoUsers" type="button"><i data-lucide="users-round"></i> Add 48 paid demo users</button>
-            <label class="plexpoint-demo-toggle"><input id="plexDemoToggle" type="checkbox" disabled /><span>Show paid demo users</span></label>
-          </section>
-          <button class="primary-button" id="plexpointSettingsDone" type="button">
-            <i data-lucide="check"></i>
-            <span>Done</span>
-          </button>
+              <label class="settings-search">
+                <i data-lucide="search" aria-hidden="true"></i>
+                <input id="plexManagedSearch" type="search" placeholder="Search members" aria-label="Search members to manage" />
+              </label>
+              <p class="settings-note" id="plexManageStatus" role="status"></p>
+              <div id="plexManagedUsers"></div>
+            </section>
+            <section class="settings-section" id="plexImportSettings">
+              <div class="settings-row">
+                <h3>Import from Overseerr</h3>
+                <button class="secondary-button" id="plexImportLoad" type="button">
+                  <i data-lucide="refresh-cw" aria-hidden="true"></i><span>Load users</span>
+                </button>
+              </div>
+              <p class="settings-note" id="plexImportHint">Load users to choose who to add to PlexPoint billing.</p>
+              <p class="settings-note" id="plexImportStatus" role="status"></p>
+              <div class="plexpoint-import-footer hidden" id="plexImportFooter">
+                <label><input id="plexImportAll" type="checkbox" />Select all</label>
+                <button class="primary-button" id="plexImportSave" type="button">Import</button>
+              </div>
+              <div class="hidden" id="plexImportList"></div>
+            </section>
+            <section class="settings-section" id="plexDemoSettings">
+              <h3>Demo members</h3>
+              <p class="settings-note">Preview billing with 48 demo members on paid plans totalling £200.00 per month.</p>
+              <button class="secondary-button" id="plexDemoUsers" type="button"><i data-lucide="users-round" aria-hidden="true"></i>Add 48 demo members</button>
+              <label class="settings-option toggle-row hidden" id="plexDemoOption">
+                <span>Show demo members</span>
+                <input id="plexDemoToggle" type="checkbox" role="switch" disabled />
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </label>
+              <p class="settings-note" id="plexDemoStatus" role="status"></p>
+            </section>
+            <section class="settings-section hidden" id="plexAccountSettings">
+              <h3>PlexPoint billing</h3>
+              <p class="settings-note" id="settingsPlexStatus" role="status">Loading members…</p>
+              <button class="primary-button hidden" type="button" id="settingsPlexLogin">Sign in with Plex</button>
+              <button class="secondary-button hidden" type="button" id="settingsPlexRetry"><i data-lucide="refresh-cw" aria-hidden="true"></i>Try again</button>
+            </section>
+          </div>
         </div>
-      </aside>
-    </div>
+      </div>
+      <footer class="settings-footer">
+        <label class="toggle-row">
+          <i data-lucide="moon" aria-hidden="true"></i>Dark mode
+          <input id="darkMode" type="checkbox" role="switch" />
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+        <button class="primary-button" id="settingsDone" type="button"><i data-lucide="check" aria-hidden="true"></i>Done</button>
+      </footer>
+      <div class="toast hidden" id="settingsToast" role="status"></div>
+    </dialog>
 
+    <dialog class="action-dialog" id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionMessage">
+      <form method="dialog" id="actionForm">
+        <h2 id="actionTitle"></h2>
+        <p id="actionMessage"></p>
+        <label class="hidden" id="actionField"><span>Member name</span><input id="actionValue" type="text" autocomplete="off" required /></label>
+        <div class="settings-actions">
+          <button type="button" value="cancel" class="secondary-button" autofocus>Cancel</button>
+          <button type="submit" value="accept" id="actionAccept" class="primary-button"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="action-dialog" id="dotsConflict" aria-labelledby="dotsConflictTitle" aria-describedby="dotsConflictMessage">
+      <form method="dialog">
+        <h2 id="dotsConflictTitle">Which debts should Simply Pay keep?</h2>
+        <p id="dotsConflictMessage">This device and ChatGPT both made changes. Your choice replaces the debts and currency in the other copy. Your work records and other settings stay the same.</p>
+        <button value="cloud" class="primary-button">Keep synced debts</button>
+        <button value="device" class="secondary-button">Keep this device’s debts</button>
+        <button value="cancel" class="secondary-button" autofocus>Pause sync for now</button>
+      </form>
+    </dialog>
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

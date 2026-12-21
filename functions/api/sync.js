@@ -3,7 +3,7 @@ const SESSION_COOKIE = "simply_pay_sync_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const MAX_PAYLOAD_BYTES = 900_000;
 
-function json(body, status = 200, headers = {}) {
+export function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -27,12 +27,12 @@ function bytesToHex(bytes) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function sha256(value) {
+export async function sha256(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return bytesToHex(new Uint8Array(digest));
 }
 
-function randomToken() {
+export function randomToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
@@ -54,6 +54,7 @@ async function authenticate(request, env) {
   const now = Math.floor(Date.now() / 1000);
   const authorization = request.headers.get("Authorization") || "";
   const credential = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (credential.startsWith("sp_agent_")) return null;
   if (credential) {
     const profile = await verifyGoogleCredential(credential);
     if (!profile) return null;
@@ -71,6 +72,11 @@ async function authenticate(request, env) {
     };
   }
 
+  return sessionIdentity(request, env);
+}
+
+export async function sessionIdentity(request, env) {
+  const now = Math.floor(Date.now() / 1000);
   const sessionToken = readCookie(request, SESSION_COOKIE);
   if (sessionToken) {
     const tokenHash = await sha256(sessionToken);
@@ -103,6 +109,9 @@ export async function onRequestPost(context) {
   }
 
   if (!body?.state || typeof body.state !== "object") return json({ error: "Sync state is required." }, 400);
+  if (body.state.account?.sub && body.state.account.sub !== identity.sub) {
+    return json({ error: "Reconnect the same Google account to sync." }, 401);
+  }
   const payload = JSON.stringify(body.state);
   if (new TextEncoder().encode(payload).length > MAX_PAYLOAD_BYTES) return json({ error: "Sync data is too large." }, 413);
 
@@ -121,6 +130,8 @@ export async function onRequestPost(context) {
       updated_ms = excluded.updated_ms,
       modified_at = excluded.modified_at
     WHERE excluded.updated_ms >= account_sync.updated_ms
+      AND (json_extract(account_sync.payload, '$.agentRevision') IS NULL
+        OR json_extract(account_sync.payload, '$.agentRevision') = json_extract(excluded.payload, '$.agentRevision'))
   `).bind(identity.sub, identity.email, payload, updatedAt, updatedMs, modifiedAt).run();
 
   const saved = await env.SYNC_DB.prepare(

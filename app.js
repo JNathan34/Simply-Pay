@@ -64,8 +64,10 @@
 
   let state = loadState();
   let toastTimer = null;
+  let actionPending = false;
   let googleRenderTimer = null;
   let lastRenderedGoogleClientId = "";
+  let lastGoogleButtonWidth = 0;
   let googleTokenClient = null;
   let lastTokenClientId = "";
   let googleIdCredential = "";
@@ -79,6 +81,9 @@
   let accountSyncing = false;
   let accountSyncPending = false;
   let accountSyncReady = null;
+  let dotsRequest = null;
+  let dotsSyncPaused = false;
+  let dotsBusy = false;
   let applyingCloudState = false;
   let lastGoogleSyncAt = "";
   let arrivalGoogleRefreshRequested = false;
@@ -111,7 +116,7 @@
     hoursWorked: document.querySelector("#hoursWorked"),
     fixedAmountLabel: document.querySelector("#fixedAmountLabel"),
     fixedAmount: document.querySelector("#fixedAmount"),
-    saveEntry: document.querySelector("#saveEntry span"),
+    saveEntry: document.querySelector("#saveEntry"),
     cancelEdit: document.querySelector("#cancelEdit"),
     logList: document.querySelector("#logList"),
     emptyLog: document.querySelector("#emptyLog"),
@@ -147,27 +152,16 @@
     owedPeopleOptions: document.querySelector("#owedPeopleOptions"),
     owedAmount: document.querySelector("#owedAmount"),
     owedReason: document.querySelector("#owedReason"),
+    owedItemDate: document.querySelector("#owedItemDate"),
     owedTotal: document.querySelector("#owedTotal"),
     owedPeople: document.querySelector("#owedPeople"),
-    owedCount: document.querySelector("#owedCount"),
     moneyOwedList: document.querySelector("#moneyOwedList"),
     moneyOwedEmpty: document.querySelector("#moneyOwedEmpty"),
-    owedDetailEmpty: document.querySelector("#owedDetailEmpty"),
-    owedDetailContent: document.querySelector("#owedDetailContent"),
     owedDetailPerson: document.querySelector("#owedDetailPerson"),
     owedCreatedDateForm: document.querySelector("#owedCreatedDateForm"),
     owedCreatedDate: document.querySelector("#owedCreatedDate"),
-    owedAddToTabForm: document.querySelector("#owedAddToTabForm"),
-    owedItemFormTitle: document.querySelector("#owedItemFormTitle"),
-    owedItemFormCopy: document.querySelector("#owedItemFormCopy"),
-    owedItemSubmitText: document.querySelector("#owedItemSubmitText"),
-    cancelOwedItemEdit: document.querySelector("#cancelOwedItemEdit"),
-    owedAddToTabAmount: document.querySelector("#owedAddToTabAmount"),
-    owedAddToTabReason: document.querySelector("#owedAddToTabReason"),
     moneyPaymentForm: document.querySelector("#moneyPaymentForm"),
-    owedPaymentFormTitle: document.querySelector("#owedPaymentFormTitle"),
     owedPaymentSubmitText: document.querySelector("#owedPaymentSubmitText"),
-    cancelOwedPaymentEdit: document.querySelector("#cancelOwedPaymentEdit"),
     owedPaymentItem: document.querySelector("#owedPaymentItem"),
     owedPaymentAmount: document.querySelector("#owedPaymentAmount"),
     owedPaymentDate: document.querySelector("#owedPaymentDate"),
@@ -184,9 +178,23 @@
     settingsDone: document.querySelector("#settingsDone"),
     settingsOverlay: document.querySelector("#settingsOverlay"),
     settingsEyebrow: document.querySelector("#settingsEyebrow"),
-    settingsTitle: document.querySelector("#settingsTitle"),
+    settingsNav: document.querySelector("#settingsNav"),
+    settingsContent: document.querySelector("#settingsContent"),
+    settingsToast: document.querySelector("#settingsToast"),
+    actionDialog: document.querySelector("#actionDialog"),
+    actionTitle: document.querySelector("#actionTitle"),
+    actionMessage: document.querySelector("#actionMessage"),
+    actionField: document.querySelector("#actionField"),
+    actionValue: document.querySelector("#actionValue"),
+    actionAccept: document.querySelector("#actionAccept"),
     plexpointSettings: document.querySelector("#plexpointSettings"),
-    plexpointSettingsDone: document.querySelector("#plexpointSettingsDone"),
+    plexManagedSearch: document.querySelector("#plexManagedSearch"),
+    plexManageStatus: document.querySelector("#plexManageStatus"),
+    plexDemoStatus: document.querySelector("#plexDemoStatus"),
+    plexDemoOption: document.querySelector("#plexDemoOption"),
+    settingsPlexLogin: document.querySelector("#settingsPlexLogin"),
+    settingsPlexRetry: document.querySelector("#settingsPlexRetry"),
+    settingsPlexStatus: document.querySelector("#settingsPlexStatus"),
     plexImportLoad: document.querySelector("#plexImportLoad"),
     plexImportStatus: document.querySelector("#plexImportStatus"),
     plexImportList: document.querySelector("#plexImportList"),
@@ -234,7 +242,23 @@
     plexPaymentTable: document.querySelector("#plexPaymentTable"),
     plexUserRows: document.querySelector("#plexUserRows"),
     plexEmptyUsers: document.querySelector("#plexEmptyUsers"),
-    plexEmptyDetail: document.querySelector("#plexEmptyDetail"),
+    newShift: document.querySelector("#newShift"),
+    shiftDialog: document.querySelector("#shiftDialog"),
+    editRate: document.querySelector("#editRate"),
+    deleteShift: document.querySelector("#deleteShift"),
+    newInvoice: document.querySelector("#newInvoice"),
+    invoiceDialog: document.querySelector("#invoiceDialog"),
+    cancelInvoice: document.querySelector("#cancelInvoice"),
+    invoiceFilter: document.querySelector("#invoiceFilter"),
+    invoiceRate: document.querySelector("#invoiceRate"),
+    invoiceTotal: document.querySelector("#invoiceTotal"),
+    logSelectedDate: document.querySelector("#logSelectedDate"),
+    memberFilter: document.querySelector("#memberFilter"),
+    memberCount: document.querySelector("#memberCount"),
+    closeMember: document.querySelector("#closeMember"),
+    resetMembers: document.querySelector("#resetMembers"),
+    refreshMembers: document.querySelector("#refreshMembers"),
+    plexMonthsLabel: document.querySelector("#plexMonthsLabel"),
     plexDetail: document.querySelector("#plexDetail"),
     plexCustomerName: document.querySelector("#plexCustomerName"),
     plexCustomerEmail: document.querySelector("#plexCustomerEmail"),
@@ -368,11 +392,12 @@
     const fallbackReason = String(source.reason || "").trim().slice(0, 160);
     const sourceItems = Array.isArray(source.items) && source.items.length
       ? source.items
-      : [{ id: source.id || uid(), amount, reason: fallbackReason }];
+      : [{ id: source.id, amount, reason: fallbackReason, createdDate: source.createdDate }];
     const items = sourceItems.map((entry) => ({
       id: String(entry?.id || uid()),
       amount: roundMoney(entry?.amount),
       reason: String(entry?.reason || "").trim().slice(0, 160),
+      ...owedItemDateFields(entry),
     })).filter((entry) => entry.amount > 0);
     if (!person || !items.length || amount <= 0) return null;
     const payments = Array.isArray(source.payments) ? source.payments.map((payment) => ({
@@ -849,15 +874,15 @@
               <strong>${escapeHtml(company)}</strong>
             </div>
             <label class="company-color-control">
-              <span>Color</span>
+              <span class="sr-only">Colour for ${escapeHtml(company)}</span>
               <select data-action="set-company-color" data-company="${escapeHtml(company)}">
                 ${renderCompanyColorOptions(companyColor(company))}
               </select>
             </label>
-            <button class="icon-only ghost" type="button" data-action="remove-company" data-company="${escapeHtml(company)}" title="Remove company" ${
+            <button class="icon-only ghost" type="button" data-action="remove-company" data-company="${escapeHtml(company)}" title="Remove company" aria-label="Remove ${escapeHtml(company)}" ${
           state.settings.companies.length <= 1 ? "disabled" : ""
         }>
-              <i data-lucide="x"></i>
+              <i data-lucide="x" aria-hidden="true"></i>
             </button>
           </div>
         `
@@ -959,36 +984,24 @@
     const fixed = els.chargeType.value === "fixed";
     els.hoursWorkedLabel.classList.toggle("hidden", fixed);
     els.fixedAmountLabel.classList.toggle("hidden", !fixed);
+    els.hoursWorked.disabled = fixed;
+    els.fixedAmount.disabled = !fixed;
     els.hoursWorked.required = !fixed;
     els.fixedAmount.required = fixed;
   }
 
-  function syncSettingsFromForm() {
-    const previousDefaultWork = state.settings.defaultWork;
-
-    state.settings = normalizeSettings({
-      businessName: els.businessName.value.trim(),
-      yourName: els.yourName.value.trim(),
-      businessContact: els.businessContact.value.trim(),
-      bankName: els.bankName.value.trim(),
-      accountNumber: els.accountNumber.value.trim(),
-      sortCode: els.sortCode.value.trim(),
-      currency: els.currency.value,
-      moneyOwedCurrency: els.moneyOwedCurrency.value,
-      defaultRate: els.defaultRate.value,
-      dailyRate: els.dailyRate.value,
-      defaultWork: els.defaultWork.value.trim() || "Manual Labour",
-      companies: state.settings.companies,
-      companyColors: state.settings.companyColors,
-      defaultCompany: state.settings.defaultCompany,
-      nextInvoiceNumber: els.nextInvoiceNumber.value.trim() || "1",
-      darkMode: els.darkMode.checked,
-    });
-
-    if (!els.workDescription.value || els.workDescription.value === previousDefaultWork) {
-      els.workDescription.value = state.settings.defaultWork;
+  function syncSettingsFromForm(event) {
+    // Each product shares this form. Preserve values on the other, hidden pages.
+    const field = event.target;
+    const key = field.id;
+    if (!Object.hasOwn(defaultState.settings, key) || field !== els[key]) return;
+    const value = field.value.trim() || defaultState.settings[key];
+    if (state.settings[key] === value) return;
+    if (key === "defaultWork" && (!els.workDescription.value || els.workDescription.value === state.settings.defaultWork)) {
+      els.workDescription.value = value;
     }
-    els.invoiceNumber.value = state.settings.nextInvoiceNumber;
+    if (key === "nextInvoiceNumber") els.invoiceNumber.value = value;
+    state.settings[key] = value;
     saveState();
     render();
   }
@@ -1043,6 +1056,8 @@
       showToast("Work day added.");
     }
 
+    els.shiftDialog.close();
+    if (document.querySelector('[data-work-view="history"]').getAttribute("aria-pressed") === "true") selectWorkView("log");
     resetEntryForm();
     saveState();
     render();
@@ -1057,9 +1072,9 @@
     els.hoursWorked.value = "";
     els.fixedAmount.value = "";
     updateChargeTypeControls();
-    els.entryFormTitle.textContent = "Add Work Day";
-    els.saveEntry.textContent = "Add To Log";
-    els.cancelEdit.classList.add("hidden");
+    els.entryFormTitle.textContent = "Log shift";
+    els.saveEntry.textContent = "Add to log";
+    els.deleteShift.classList.add("hidden");
   }
 
   function editEntry(id) {
@@ -1074,26 +1089,35 @@
     els.hoursWorked.value = entryIsFixed(entry) ? "" : entryHours(entry);
     els.fixedAmount.value = entryIsFixed(entry) ? entry.fixedAmount : "";
     updateChargeTypeControls();
-    els.entryFormTitle.textContent = "Edit Work Day";
-    els.saveEntry.textContent = "Update Log";
-    els.cancelEdit.classList.remove("hidden");
+    els.entryFormTitle.textContent = "Edit shift";
+    els.saveEntry.textContent = "Save changes";
+    els.deleteShift.classList.remove("hidden");
+    els.shiftDialog.showModal();
     (entryIsFixed(entry) ? els.fixedAmount : els.hoursWorked).focus();
   }
 
-  function deleteEntry(id) {
+  async function deleteEntry(id) {
+    const entry = state.entries.find(item => item.id === id);
+    if (!entry || !await askAction("Delete shift?", `This removes the entry for ${entryCompanyName(entry)} on ${formatShortDate(entry.date)} from your work log.`, "Delete shift")) return;
+    if (!state.entries.includes(entry)) return;
+    els.shiftDialog.close();
+    resetEntryForm();
     state.entries = state.entries.filter((entry) => entry.id !== id);
     saveState();
     render();
     showToast("Work day deleted.");
   }
 
-  function clearLog() {
+  async function clearLog() {
     if (!state.entries.length) return;
-    const workDays = state.entries.length;
-    const confirmed = window.confirm(
-      `Clear ${workDays} ${workDays === 1 ? "work day" : "work days"} (${billingSummary(state.entries)}, ${money(currentTotal())}) from the current log? Invoice history will stay saved.`
+    const entries = state.entries;
+    const count = state.entries.length;
+    const confirmed = await askAction(
+      "Clear work log?",
+      `This removes ${count} unbilled ${count === 1 ? "entry" : "entries"} (${money(currentTotal())}). Your invoice history will stay saved.`,
+      "Clear log"
     );
-    if (!confirmed) return;
+    if (!confirmed || state.entries !== entries) return;
 
     state.entries = [];
     saveState();
@@ -1151,6 +1175,9 @@
       },
     };
 
+    els.invoiceDialog.close();
+    els.invoiceFilter.value = "all";
+    selectWorkView("history");
     state.invoices.unshift(invoice);
     state.entries = state.entries.filter((entry) => !sameCompanyName(entryCompanyName(entry), company));
     state.settings.nextInvoiceNumber = incrementInvoiceNumber(number);
@@ -1272,6 +1299,7 @@
     const selectedDay = workByDate.get(selectedCalendarDate);
 
     els.calendarMonthTitle.textContent = formatCalendarMonth(calendarMonthDate);
+    els.logSelectedDate.textContent = "Log a shift on " + formatShortDate(selectedCalendarDate);
     els.calendarSummary.textContent = workedDays
       ? `${workedDays} ${workedDays === 1 ? "worked day" : "worked days"} - ${[workedHours > 0 ? `${formatHours(workedHours)} hrs` : "", workedFixedTotal > 0 ? `${money(workedFixedTotal)} fixed` : ""].filter(Boolean).join(" + ")}`
       : "No worked days this month";
@@ -1369,6 +1397,7 @@
   function render() {
     applyTheme();
     renderCurrencySymbols();
+    els.dailyRate.placeholder = hourlyRate() > 0 ? roundMoney(hourlyRate() * 8).toFixed(2) : "Hourly rate × 8";
     renderCompanyControls();
     renderSummary();
     renderLog();
@@ -1394,21 +1423,6 @@
     return roundMoney(item.amount - debt.payments.filter((payment) => payment.itemId === itemId && payment.id !== ignoredPaymentId).reduce((total, payment) => total + payment.amount, 0));
   }
 
-  function owedItemSummary(item) {
-    const items = item.items || [];
-    if (items.length > 1) return `${items.length} separate items`;
-    return items[0]?.reason || item.reason || "No reason added";
-  }
-
-  function owedStatus(item) {
-    const balance = owedBalance(item);
-    return balance <= 0 ? "settled" : "owed";
-  }
-
-  function owedStatusClass(status) {
-    return status === "settled" ? "paid" : "unpaid";
-  }
-
   function owedPersonKey(person) {
     return String(person || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
   }
@@ -1419,192 +1433,523 @@
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && !value.startsWith("0000") ? value : "";
   }
 
-  function renderMoneyOwed() {
-    const debts = state.moneyOwed || [];
-    const open = debts.filter((item) => owedBalance(item) > 0);
-    const total = open.reduce((sum, item) => sum + owedBalance(item), 0);
-    els.owedTotal.textContent = owedMoney(total);
-    els.owedPeople.textContent = String(open.length);
-    els.owedCount.textContent = `${debts.length} ${debts.length === 1 ? "person" : "people"}`;
-    els.owedPeopleOptions.innerHTML = debts
-      .slice()
-      .sort((left, right) => left.person.localeCompare(right.person))
-      .map((item) => `<option value="${escapeHtml(item.person)}"></option>`)
-      .join("");
-    els.moneyOwedEmpty.classList.toggle("hidden", debts.length > 0);
-    els.moneyOwedList.innerHTML = debts.slice().sort((a, b) => owedBalance(b) - owedBalance(a)).map((item) => {
-      const status = owedStatus(item);
-      const created = item.createdDate
-        ? `Created ${new Date(item.createdDate).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`
-        : "Date unknown";
-      return `<button class="money-owed-row ${item.id === selectedOwedId ? "selected" : ""}" type="button" data-owed-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.person)}</strong><small>${escapeHtml(owedItemSummary(item))}</small><small>${escapeHtml(created)}</small></span><span><strong>${escapeHtml(owedMoney(owedBalance(item)))}</strong><em class="status-badge ${owedStatusClass(status)}">${escapeHtml(status)}</em></span></button>`;
+  function owedItemDateFields(entry) {
+    // Pre-date versions embedded Date.now() in each item's uid. Only use the
+    // original stored ID, never an ID generated during normalization.
+    if (entry?.createdDate !== undefined) {
+      const createdDate = normalizeOwedCreatedDate(entry.createdDate);
+      return { createdDate, dateEstimated: Boolean(createdDate && entry.dateEstimated) };
+    }
+    const match = /^([a-z0-9]{8})-[a-z0-9]{7}$/.exec(entry?.id || "");
+    const time = match && parseInt(match[1], 36);
+    if (time >= Date.UTC(2026, 9, 9) && time <= Date.now()) {
+      return { createdDate: toIsoDate(new Date(time)), dateEstimated: true };
+    }
+    return { createdDate: "", dateEstimated: false };
+  }
+
+  function owedItemDateLabel(item) {
+    if (!item?.createdDate) return "Date unknown";
+    return (item.dateEstimated ? "Est. " : "") + formatShortDate(item.createdDate);
+  }
+
+  const owedUI = (id) => document.getElementById(id);
+  let showSettled = false;
+  let matchedOwedId = null;
+
+  function selectedDebt() {
+    return state.moneyOwed.find((debt) => debt.id === selectedOwedId);
+  }
+
+  function owedSearchKey(value) {
+    return owedPersonKey(value).normalize("NFD").replace(/\p{M}/gu, "");
+  }
+
+  function owedAvatar(person) {
+    const words = person.split(/\s+/);
+    const initials = (Array.from(words[0])[0] + (words.length > 1 ? Array.from(words.at(-1))[0] : "")).toUpperCase();
+    const tone = Array.from(person).reduce((sum, letter) => sum + letter.codePointAt(0), 0) % 6;
+    return `<span aria-hidden="true" class="owed-avatar tone-${tone}">${escapeHtml(initials)}</span>`;
+  }
+
+  function renderOwedList() {
+    const query = owedSearchKey(owedUI("owedSearch").value);
+    const sort = owedUI("owedSort").value;
+    const people = [];
+    for (const debt of state.moneyOwed) {
+      const balance = owedBalance(debt);
+      if ((balance <= 0) !== showSettled) continue;
+      const nameMatches = owedSearchKey(debt.person).includes(query);
+      const items = debt.items.filter(item =>
+        (showSettled || owedItemBalance(debt, item.id) > 0) &&
+        (nameMatches || owedSearchKey(item.reason).includes(query)));
+      if (!items.length) continue;
+      const latest = items.reduce((a, b) => b.createdDate > a.createdDate ? b : a);
+      people.push({ debt, balance, items, latest });
+    }
+    people.sort((a, b) => {
+      if (sort === "new" || sort === "old") {
+        if (Boolean(a.latest.createdDate) !== Boolean(b.latest.createdDate)) return a.latest.createdDate ? -1 : 1;
+        const order = a.latest.createdDate.localeCompare(b.latest.createdDate);
+        if (order) return sort === "old" ? order : -order;
+      }
+      return (sort === "balance" && b.balance - a.balance) || a.debt.person.localeCompare(b.debt.person);
+    });
+    els.moneyOwedList.innerHTML = people.map(({ debt, balance, items }) => {
+      const summary = items.map(item => item.reason).filter(Boolean).join(" · ") || (items.length > 1 ? `${items.length} items` : "");
+      return `<button class="money-owed-row" type="button" data-owed-id="${escapeHtml(debt.id)}" aria-haspopup="dialog">
+        ${owedAvatar(debt.person)}
+        <span class="owed-name"><strong>${escapeHtml(debt.person)}</strong>${summary ? `<small>${escapeHtml(summary)}</small>` : ""}</span>
+        <span class="owed-value">${showSettled ? "Settled" : escapeHtml(owedMoney(balance))}</span>
+        <span class="owed-chevron" aria-hidden="true"></span>
+      </button>`;
     }).join("");
-    const debt = debts.find((item) => item.id === selectedOwedId);
-    els.owedDetailEmpty.classList.toggle("hidden", Boolean(debt));
-    els.owedDetailContent.classList.toggle("hidden", !debt);
-    if (!debt) { refreshIcons(); return; }
-    els.owedDetailPerson.textContent = debt.person;
-    els.owedCreatedDate.value = debt.createdDate;
-    const outstandingItems = debt.items.filter((entry) => owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId || "") > 0);
-    const selectedPaymentItem = els.owedPaymentItem.value;
-    els.owedPaymentItem.innerHTML = `<option value="">Select what this payment is for</option>${outstandingItems.map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.reason || "No reason added")} — ${escapeHtml(owedMoney(owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId || "")))} left</option>`).join("")}`;
-    if (outstandingItems.some((entry) => entry.id === selectedPaymentItem)) els.owedPaymentItem.value = selectedPaymentItem;
-    els.owedPaymentItem.disabled = !outstandingItems.length;
-    els.owedPaymentAmount.disabled = !outstandingItems.length;
-    els.moneyPaymentForm.querySelector("button[type='submit']").disabled = !outstandingItems.length;
-    els.owedPaymentFormTitle.textContent = editingOwedPaymentId ? "Edit payment" : "Record payment";
-    els.owedPaymentSubmitText.textContent = editingOwedPaymentId ? "Save changes" : "Record payment";
-    els.cancelOwedPaymentEdit.classList.toggle("hidden", !editingOwedPaymentId);
-    els.owedItemFormTitle.textContent = editingOwedItemId ? "Edit amount" : "Add another amount";
-    els.owedItemFormCopy.textContent = editingOwedItemId ? "Update what this person owes you for." : "Keep a separate record for each thing.";
-    els.owedItemSubmitText.textContent = editingOwedItemId ? "Save changes" : "Add amount";
-    els.cancelOwedItemEdit.classList.toggle("hidden", !editingOwedItemId);
-    els.owedItemBreakdown.innerHTML = debt.items.map((entry) => {
-      const remaining = owedItemBalance(debt, entry.id);
-      return `<div class="owed-item-row"><span><strong>${escapeHtml(entry.reason || "No reason added")}</strong><small>${escapeHtml(owedMoney(remaining))} remaining of ${escapeHtml(owedMoney(entry.amount))}</small></span><div class="owed-item-actions"><strong>${escapeHtml(remaining <= 0 ? "Paid" : owedMoney(remaining))}</strong><button class="icon-only ghost" type="button" data-owed-item-action="edit" data-owed-item-id="${escapeHtml(entry.id)}" title="Edit amount"><i data-lucide="pencil"></i><span class="sr-only">Edit amount</span></button><button class="icon-only ghost danger" type="button" data-owed-item-action="remove" data-owed-item-id="${escapeHtml(entry.id)}" title="Remove amount"><i data-lucide="trash-2"></i><span class="sr-only">Remove amount</span></button></div></div>`;
-    }).join("");
-    els.owedPaymentHistory.innerHTML = debt.payments.length ? debt.payments.slice().reverse().map((payment) => {
-      const item = debt.items.find((entry) => entry.id === payment.itemId);
-      return `<div class="owed-payment-row"><span>${escapeHtml(formatShortDate(payment.date))}<small>${escapeHtml(item?.reason || "General payment")}</small></span><div class="owed-payment-actions"><strong>${escapeHtml(owedMoney(payment.amount))}</strong><button class="icon-only ghost" type="button" data-owed-payment-action="edit" data-owed-payment-id="${escapeHtml(payment.id)}" title="Edit payment"><i data-lucide="pencil"></i><span class="sr-only">Edit payment</span></button><button class="icon-only ghost danger" type="button" data-owed-payment-action="remove" data-owed-payment-id="${escapeHtml(payment.id)}" title="Remove payment"><i data-lucide="trash-2"></i><span class="sr-only">Remove payment</span></button></div></div>`;
-    }).join("") : "<p>No payments recorded yet.</p>";
+    els.moneyOwedEmpty.classList.toggle("hidden", Boolean(people.length));
+    if (people.length) return;
+    const empty = query ? ["search", "No matches", "Try another name or reason."]
+      : showSettled ? ["history", "No settled debts", "Fully paid records will appear here."]
+      : state.moneyOwed.length ? ["circle-check", "All settled", "Nobody owes you money right now."]
+      : ["hand-coins", "No outstanding debts", "Choose Add debt to start tracking what someone owes you."];
+    els.moneyOwedEmpty.innerHTML = `<i data-lucide="${empty[0]}" aria-hidden="true"></i><h2>${empty[1]}</h2><p>${empty[2]}</p>`;
     refreshIcons();
+  }
+
+  function setOwedView(settled) {
+    showSettled = settled;
+    owedUI("owedOpen").setAttribute("aria-pressed", String(!settled));
+    owedUI("owedSettled").setAttribute("aria-pressed", String(settled));
+    owedUI("owedSearch").value = "";
+    const sort = owedUI("owedSort");
+    sort.options[0].disabled = settled;
+    if (settled && sort.value === "balance") sort.value = "name";
+    if (!settled) sort.value = "balance";
+    renderOwedList();
+  }
+
+  function renderMoneyOwed() {
+    const open = state.moneyOwed.filter(debt => owedBalance(debt) > 0);
+    els.owedTotal.textContent = owedMoney(roundMoney(open.reduce((sum, debt) => sum + owedBalance(debt), 0)));
+    els.owedPeople.textContent = open.length ? `From ${open.length} ${open.length === 1 ? "person" : "people"}` : "Nothing outstanding";
+    renderOwedList();
+    const detail = owedUI("moneyOwedDetail");
+    if (detail.open) {
+      const debt = selectedDebt();
+      if (debt && (owedBalance(debt) <= 0) === showSettled) renderOwedDetail(debt);
+      else {
+        owedUI("owedEditor").close();
+        detail.close();
+        owedUI(showSettled ? "owedSettled" : "owedOpen").focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function owedLine(kind, entry, title, note, amount) {
+    const label = kind === "payment" ? "payment" : "amount";
+    const attributes = `data-owed-${kind}-id="${escapeHtml(entry.id)}"`;
+    return `<div class="owed-line">
+      <span><strong>${escapeHtml(title)}</strong>
+        ${kind === "item" ? `<small class="owed-item-date">${escapeHtml(owedItemDateLabel(entry))}</small>` : ""}
+        ${note ? `<small>${escapeHtml(note)}</small>` : ""}</span>
+      <strong>${escapeHtml(owedMoney(amount))}</strong>
+      <button class="owed-icon" type="button" ${attributes} data-owed-${kind}-action="edit" title="Edit ${label}" aria-label="Edit ${label} for ${escapeHtml(title)}"><i data-lucide="pencil" aria-hidden="true"></i></button>
+      <button class="owed-icon" type="button" ${attributes} data-owed-${kind}-action="remove" title="Remove ${label}" aria-label="Remove ${label} for ${escapeHtml(title)}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+    </div>`;
+  }
+
+  function owedItemName(debt, entry) {
+    return entry.reason || `Item ${debt.items.indexOf(entry) + 1}`;
+  }
+
+  function renderOwedDetail(debt) {
+    const balance = owedBalance(debt);
+    owedUI("owedAvatar").innerHTML = owedAvatar(debt.person);
+    els.owedDetailPerson.textContent = debt.person;
+    owedUI("owedDateLabel").textContent = debt.createdDate ? `Record started ${formatShortDate(debt.createdDate)}` : "Set record start date";
+    owedUI("owedBalanceLabel").textContent = balance > 0 ? "Still owed" : "Settled";
+    owedUI("owedBalance").textContent = balance > 0 ? owedMoney(balance) : "Paid in full";
+    owedUI("openOwedPayment").classList.toggle("hidden", balance <= 0);
+    const outstanding = [], paid = [];
+    debt.items.forEach(entry => {
+      const left = owedItemBalance(debt, entry.id);
+      const progress = left > 0 && left < entry.amount ? `Originally ${owedMoney(entry.amount)}` : "";
+      (left > 0 ? outstanding : paid).push(owedLine("item", entry, owedItemName(debt, entry), progress, left > 0 ? left : entry.amount));
+    });
+    els.owedItemBreakdown.innerHTML = outstanding.join("");
+    owedUI("owedItems").querySelector("h3").classList.toggle("hidden", !outstanding.length);
+    owedUI("owedPaid").classList.toggle("hidden", !paid.length);
+    owedUI("owedPaidItems").innerHTML = paid.join("");
+    els.owedPaymentHistory.innerHTML = debt.payments.slice().reverse().map(payment => {
+      const item = debt.items.find(entry => entry.id === payment.itemId);
+      const date = normalizeOwedCreatedDate(payment.date) ? formatShortDate(payment.date) : "Date unknown";
+      return owedLine("payment", payment, item ? owedItemName(debt, item) : "Payment", date, payment.amount);
+    }).join("") || "<p>No payments recorded yet.</p>";
+    refreshIcons();
+  }
+
+  function openOwedDetail(id) {
+    selectedOwedId = id;
+    const debt = selectedDebt();
+    if (!debt) return;
+    owedUI("owedPaid").open = owedUI("owedHistory").open = false;
+    owedUI("owedDetailStatus").textContent = "";
+    renderOwedDetail(debt);
+    owedUI("moneyOwedDetail").showModal();
+    owedUI("moneyOwedDetail").scrollTop = 0;
+  }
+
+  function openOwedEditor(form, title, focus) {
+    for (const candidate of owedUI("owedEditor").querySelectorAll("form")) {
+      candidate.classList.toggle("hidden", candidate !== form);
+    }
+    for (const prefix of owedUI("owedEditor").querySelectorAll(".owed-amount b")) {
+      prefix.textContent = currencySymbol(state.settings.moneyOwedCurrency);
+    }
+    owedUI("owedEditorTitle").textContent = title;
+    owedUI("owedEditorPerson").textContent = selectedDebt()?.person || "";
+    owedUI("owedEditor").showModal();
+    focus.focus();
+  }
+
+  // A single inserted, omitted, substituted or transposed letter is only a suggestion.
+  function nearOwedName(a, b) {
+    if (a.length < 3 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    if (a.length !== b.length) return a.slice(i + Number(a.length > b.length)) === b.slice(i + Number(b.length > a.length));
+    return a.slice(i + 1) === b.slice(i + 1) ||
+      (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  }
+
+  function owedMatchRank(name, query) {
+    const key = owedSearchKey(name);
+    if (key === query) return 0;
+    if (key.startsWith(query)) return 1;
+    if (key.includes(" " + query)) return 2;
+    if (query.length >= 2 && key.includes(query)) return 3;
+    return [key, ...key.split(" ")].some(part => nearOwedName(query, part)) ? 4 : -1;
+  }
+
+  function hideOwedMatches() {
+    els.owedPeopleOptions.classList.add("hidden");
+    els.owedPerson.setAttribute("aria-expanded", "false");
+    els.owedPerson.removeAttribute("aria-activedescendant");
+  }
+
+  function updateOwedMatches() {
+    hideOwedMatches();
+    matchedOwedId = null;
+    els.owedPerson.setCustomValidity("");
+    const query = owedSearchKey(els.owedPerson.value);
+    const matches = query ? state.moneyOwed.map(debt => ({ debt, rank: owedMatchRank(debt.person, query) }))
+      .filter(match => match.rank >= 0)
+      .sort((a, b) => a.rank - b.rank || a.debt.person.localeCompare(b.debt.person)).slice(0, 5) : [];
+    const exact = state.moneyOwed.find(debt => owedPersonKey(debt.person) === owedPersonKey(els.owedPerson.value));
+    owedUI("owedNameHint").textContent = exact ? `Adds to ${exact.person}’s existing record. Use a different name for a new person.` : "";
+    owedUI("owedSubmit").textContent = exact ? "Add to existing record" : "Add debt";
+    els.owedPeopleOptions.innerHTML = matches.map(({ debt }, i) => {
+      const amount = owedBalance(debt);
+      return `<li role="option" aria-selected="false" id="owedMatch${i}" data-match-id="${escapeHtml(debt.id)}">
+        ${owedAvatar(debt.person)}<strong>${escapeHtml(debt.person)}</strong>
+        <small>${amount > 0 ? escapeHtml(owedMoney(amount)) + " owed" : "Settled"}</small></li>`;
+    }).join("");
+    if (matches.length) {
+      els.owedPeopleOptions.classList.remove("hidden");
+      els.owedPerson.setAttribute("aria-expanded", "true");
+      els.owedPeopleOptions.scrollTop = 0;
+    }
+  }
+
+  function chooseOwedMatch(option) {
+    const debt = state.moneyOwed.find(item => item.id === option.dataset.matchId);
+    if (!debt) return;
+    els.owedPerson.value = debt.person;
+    matchedOwedId = debt.id;
+    els.owedPerson.setCustomValidity("");
+    hideOwedMatches();
+    owedUI("owedNameHint").textContent = `Adding to ${debt.person}’s existing record.`;
+    owedUI("owedSubmit").textContent = "Add to existing record";
+    els.owedAmount.focus();
+  }
+
+  function navigateOwedMatches(event) {
+    if (event.isComposing) return;
+    const list = els.owedPeopleOptions;
+    if (list.classList.contains("hidden") && ["ArrowDown", "ArrowUp"].includes(event.key)) updateOwedMatches();
+    if (list.classList.contains("hidden")) return;
+    const current = list.querySelector('[aria-selected="true"]');
+    if (event.key === "Escape") {
+      event.preventDefault();
+      hideOwedMatches();
+    } else if (event.key === "Enter" && current) {
+      event.preventDefault();
+      chooseOwedMatch(current);
+    } else if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      const options = Array.from(list.children);
+      const start = current ? options.indexOf(current) : event.key === "ArrowDown" ? -1 : 0;
+      const next = options[(start + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length];
+      current?.setAttribute("aria-selected", "false");
+      next.setAttribute("aria-selected", "true");
+      els.owedPerson.setAttribute("aria-activedescendant", next.id);
+      next.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function openOwedItem(item = null) {
+    editingOwedItemId = item?.id || null;
+    els.moneyOwedForm.reset();
+    els.owedAmount.setCustomValidity("");
+    const debt = selectedDebt();
+    owedUI("owedNameField").classList.toggle("hidden", Boolean(debt));
+    els.owedPerson.disabled = Boolean(debt);
+    updateOwedMatches();
+    els.owedItemDate.value = item ? item.createdDate : todayIso();
+    els.owedItemDate.required = !item || Boolean(item.createdDate);
+    owedUI("owedDateHint").textContent = item?.dateEstimated ? "Estimated from when this item was added. You can correct it here." : "";
+    if (item) {
+      els.owedAmount.value = item.amount.toFixed(2);
+      els.owedReason.value = item.reason;
+    }
+    const title = item ? "Edit amount" : debt ? "Add amount" : "Add debt";
+    owedUI("owedSubmit").textContent = item ? "Save changes" : title;
+    openOwedEditor(els.moneyOwedForm, title, debt ? els.owedAmount : els.owedPerson);
+  }
+
+  function owedFeedback(message) {
+    if (!owedUI("moneyOwedDetail").open) return showToast(message);
+    const status = owedUI("owedDetailStatus");
+    status.textContent = message;
+    status.scrollIntoView({ block: "nearest" });
+  }
+
+  function finishOwedChange(message) {
+    saveState();
+    owedUI("owedEditor").close();
+    renderMoneyOwed();
+    owedFeedback(message);
+  }
+
+  function owedError(field, message) {
+    field.setCustomValidity(message);
+    field.reportValidity();
   }
 
   function addMoneyOwed(event) {
     event.preventDefault();
-    const person = els.owedPerson.value.trim();
     const amount = roundMoney(els.owedAmount.value);
-    if (!person || amount <= 0) return;
     const reason = els.owedReason.value.trim();
-    const existing = state.moneyOwed.find((item) => owedPersonKey(item.person) === owedPersonKey(person));
-    if (existing) {
-      existing.items.push({ id: uid(), amount, reason });
-      existing.amount = roundMoney(existing.items.reduce((total, entry) => total + entry.amount, 0));
-      selectedOwedId = existing.id;
-      els.moneyOwedForm.reset(); saveState(); renderMoneyOwed(); showToast(`Added ${owedMoney(amount)} as a separate item to ${existing.person}'s tab.`);
-      return;
+    const createdDate = normalizeOwedCreatedDate(els.owedItemDate.value);
+    if (!createdDate && els.owedItemDate.required) return;
+    if (amount <= 0) return;
+    let debt = selectedDebt();
+    if (!els.owedPerson.disabled) {
+      const person = els.owedPerson.value.trim().replace(/\s+/g, " ");
+      if (!person) return owedError(els.owedPerson, "Enter a name.");
+      const exact = state.moneyOwed.filter(entry => owedPersonKey(entry.person) === owedPersonKey(person));
+      debt = matchedOwedId ? exact.find(entry => entry.id === matchedOwedId) : exact[0];
+      if ((matchedOwedId && !debt) || (!matchedOwedId && exact.length > 1)) {
+        return owedError(els.owedPerson, "Choose the correct existing person or use a different name.");
+      }
+      if (!debt) {
+        debt = { id: uid(), person, reason, createdDate, items: [], payments: [] };
+        state.moneyOwed.push(debt);
+      }
     }
-
-    const debt = { id: uid(), person, amount, reason, createdDate: todayIso(), items: [{ id: uid(), amount, reason }], payments: [] };
-    state.moneyOwed.push(debt); selectedOwedId = debt.id;
-    els.moneyOwedForm.reset(); saveState(); renderMoneyOwed(); showToast("Debt added.");
+    if (!debt) return;
+    const editing = debt.items.find(entry => entry.id === editingOwedItemId);
+    if (editingOwedItemId && !editing) return owedError(els.owedAmount, "This item has been removed. Close the form to refresh.");
+    if (editing) {
+      const paid = roundMoney(editing.amount - owedItemBalance(debt, editing.id));
+      if (amount < paid) return owedError(els.owedAmount, `Already paid ${owedMoney(paid)}. Enter at least that much.`);
+      const dateEstimated = editing.dateEstimated && editing.createdDate === createdDate;
+      Object.assign(editing, { amount, reason, createdDate, dateEstimated });
+    } else {
+      debt.items.push({ id: uid(), amount, reason, createdDate });
+    }
+    debt.amount = roundMoney(debt.items.reduce((total, item) => total + item.amount, 0));
+    if (showSettled && owedBalance(debt) > 0) {
+      owedUI("moneyOwedDetail").close();
+      setOwedView(false);
+    } else if (!selectedOwedId) {
+      owedUI("owedSearch").value = "";
+    }
+    finishOwedChange(editing ? "Amount updated." : `Added ${owedMoney(amount)} for ${debt.person}.`);
   }
 
   function updateOwedCreatedDate(event) {
     event.preventDefault();
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
+    const debt = selectedDebt();
     const createdDate = normalizeOwedCreatedDate(els.owedCreatedDate.value);
-    if (!debt || !createdDate || debt.createdDate === createdDate) return;
+    if (!debt || !createdDate) return;
     debt.createdDate = createdDate;
-    saveState();
-    renderMoneyOwed();
-    showToast("Creation date updated.");
+    finishOwedChange("Creation date updated.");
+  }
+
+  function owedPaymentLimit(debt, itemId) {
+    return itemId ? owedItemAvailableBalance(debt, itemId, editingOwedPaymentId) : owedBalance(debt);
+  }
+
+  function previewOwedPayment() {
+    const preview = owedUI("owedPaymentPreview");
+    const debt = selectedDebt();
+    const amount = els.owedPaymentAmount.valueAsNumber;
+    preview.textContent = "";
+    if (!debt || editingOwedPaymentId || els.owedPaymentItem.value) return;
+    if (!amount) {
+      preview.textContent = "We’ll clear an exact match first. Otherwise we’ll pay the smallest balances first.";
+      return;
+    }
+    if (!els.owedPaymentAmount.validity.valid) return;
+    preview.textContent = allocatePayment(debt, amount).map(part => {
+      const item = debt.items.find(entry => entry.id === part.itemId);
+      return `${owedMoney(part.amount)} towards ${owedItemName(debt, item)} · ${owedItemDateLabel(item)}`;
+    }).join("\n");
+  }
+
+  function updateOwedPaymentLimit() {
+    const remaining = owedPaymentLimit(selectedDebt(), els.owedPaymentItem.value);
+    els.owedPaymentAmount.setCustomValidity("");
+    els.owedPaymentAmount.max = remaining.toFixed(2);
+    owedUI("owedPayFull").textContent = `Pay in full · ${owedMoney(remaining)}`;
+    previewOwedPayment();
+  }
+
+  function openOwedPayment(payment = null) {
+    const debt = selectedDebt();
+    editingOwedPaymentId = payment?.id || null;
+    els.moneyPaymentForm.reset();
+    const items = debt.items.filter(entry => owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId) > 0);
+    els.owedPaymentItem.replaceChildren();
+    if (!payment && items.length > 1) els.owedPaymentItem.add(new Option("Automatic", ""));
+    items.forEach(entry => {
+      const left = owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId);
+      const name = owedItemName(debt, entry) + " · " + owedItemDateLabel(entry);
+      els.owedPaymentItem.add(new Option(items.length === 1 ? name : `${name} · ${owedMoney(left)} left`, entry.id));
+    });
+    if (payment) {
+      els.owedPaymentItem.value = payment.itemId;
+      els.owedPaymentAmount.value = payment.amount.toFixed(2);
+    }
+    els.owedPaymentDate.value = payment?.date || todayIso();
+    els.owedPaymentSubmitText.textContent = payment ? "Save changes" : "Record payment";
+    updateOwedPaymentLimit();
+    openOwedEditor(els.moneyPaymentForm, payment ? "Edit payment" : "Record payment", els.owedPaymentAmount);
   }
 
   function recordOwedPayment(event) {
     event.preventDefault();
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
+    const debt = selectedDebt();
     const amount = roundMoney(els.owedPaymentAmount.value);
     const itemId = els.owedPaymentItem.value;
-    const item = debt?.items.find((entry) => entry.id === itemId);
-    if (!debt || !item || amount <= 0) return;
-    const editing = debt.payments.find((payment) => payment.id === editingOwedPaymentId);
-    const remaining = owedItemAvailableBalance(debt, itemId, editing?.id || "");
-    if (amount > remaining) { showToast(`This item only has ${owedMoney(remaining)} left to pay.`); return; }
-    if (editing) Object.assign(editing, { itemId, amount, date: els.owedPaymentDate.value || todayIso() });
-    else debt.payments.push({ id: uid(), itemId, amount, date: els.owedPaymentDate.value || todayIso() });
-    editingOwedPaymentId = null;
-    els.moneyPaymentForm.reset(); els.owedPaymentDate.value = todayIso(); saveState(); renderMoneyOwed(); showToast(editing ? "Payment updated." : "Payment recorded.");
+    if (!debt || amount <= 0) return;
+    const editing = debt.payments.find(payment => payment.id === editingOwedPaymentId);
+    if (editingOwedPaymentId && !editing) return owedError(els.owedPaymentAmount, "This payment was removed. Close the form to refresh.");
+    const remaining = owedPaymentLimit(debt, itemId);
+    if (amount > remaining) return owedError(els.owedPaymentAmount, `Only ${owedMoney(remaining)} left to pay.`);
+    const date = els.owedPaymentDate.value;
+    if (editing) {
+      if (!itemId) return owedError(els.owedPaymentItem, "Choose an item for this payment.");
+      Object.assign(editing, { itemId, amount, date });
+    } else {
+      const parts = itemId ? [{ itemId, amount }] : allocatePayment(debt, amount);
+      if (!parts.length) return owedError(els.owedPaymentAmount, "Check the outstanding balances and try again.");
+      for (const part of parts) debt.payments.push({ id: uid(), ...part, date });
+    }
+    finishOwedChange(owedBalance(debt) <= 0 ? `${debt.person} is all settled.` : editing ? "Payment updated." : "Payment recorded.");
   }
 
-  function handleOwedPaymentAction(event) {
+  async function handleOwedPaymentAction(event) {
     const button = event.target.closest("[data-owed-payment-action]");
     if (!button) return;
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
-    const payment = debt?.payments.find((item) => item.id === button.dataset.owedPaymentId);
-    if (!debt || !payment) return;
-    if (button.dataset.owedPaymentAction === "edit") {
-      editingOwedPaymentId = payment.id;
-      renderMoneyOwed();
-      els.owedPaymentItem.value = payment.itemId;
-      els.owedPaymentAmount.value = payment.amount.toFixed(2);
-      els.owedPaymentDate.value = payment.date || todayIso();
-      els.moneyPaymentForm.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-    if (!window.confirm("Remove this payment? The amount will be added back to the selected item.")) return;
-    debt.payments = debt.payments.filter((item) => item.id !== payment.id);
-    if (editingOwedPaymentId === payment.id) editingOwedPaymentId = null;
-    saveState(); renderMoneyOwed(); showToast("Payment removed.");
+    const debt = selectedDebt();
+    const payment = debt.payments.find(entry => entry.id === button.dataset.owedPaymentId);
+    if (!payment) return;
+    if (button.dataset.owedPaymentAction === "edit") return openOwedPayment(payment);
+    if (!await askAction("Remove payment?", `${owedMoney(payment.amount)} will be added back to ${debt.person}’s balance.`, "Remove")) return;
+    if (selectedDebt() !== debt) return;
+    debt.payments = debt.payments.filter(entry => entry.id !== payment.id);
+    finishOwedChange("Payment removed.");
   }
 
-  function cancelOwedPaymentEdit() {
-    editingOwedPaymentId = null;
-    els.moneyPaymentForm.reset();
-    els.owedPaymentDate.value = todayIso();
-    renderMoneyOwed();
-  }
-
-  function addToOwedTab(event) {
-    event.preventDefault();
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
-    const amount = roundMoney(els.owedAddToTabAmount.value);
-    if (!debt || amount <= 0) return;
-    const reason = els.owedAddToTabReason.value.trim();
-    const editing = debt.items.find((item) => item.id === editingOwedItemId);
-    const paid = editing ? roundMoney(editing.amount - owedItemBalance(debt, editing.id)) : 0;
-    if (editing && amount < paid) { showToast(`This item already has ${owedMoney(paid)} in payments.`); return; }
-    if (editing) {
-      Object.assign(editing, { amount, reason });
-      debt.amount = roundMoney(debt.items.reduce((total, entry) => total + entry.amount, 0));
-      editingOwedItemId = null;
-      els.owedAddToTabForm.reset(); saveState(); renderMoneyOwed(); showToast("Amount updated.");
-      return;
-    }
-    debt.items.push({ id: uid(), amount, reason });
-    debt.amount = roundMoney(debt.items.reduce((total, entry) => total + entry.amount, 0));
-    els.owedAddToTabForm.reset(); saveState(); renderMoneyOwed(); showToast(`Added ${owedMoney(amount)} as a separate item to ${debt.person}'s debt.`);
-  }
-
-  function handleOwedItemAction(event) {
+  async function handleOwedItemAction(event) {
     const button = event.target.closest("[data-owed-item-action]");
     if (!button) return;
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
-    const item = debt?.items.find((entry) => entry.id === button.dataset.owedItemId);
-    if (!debt || !item) return;
-    if (button.dataset.owedItemAction === "edit") {
-      editingOwedItemId = item.id;
-      renderMoneyOwed();
-      els.owedAddToTabAmount.value = item.amount.toFixed(2);
-      els.owedAddToTabReason.value = item.reason || "";
-      els.owedAddToTabForm.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
+    const debt = selectedDebt();
+    const item = debt.items.find(entry => entry.id === button.dataset.owedItemId);
+    if (!item) return;
+    if (button.dataset.owedItemAction === "edit") return openOwedItem(item);
+    if (debt.payments.some(payment => payment.itemId === item.id)) {
+      return owedFeedback("Remove this item’s payments before deleting it.");
     }
-    if (debt.payments.some((payment) => payment.itemId === item.id)) {
-      showToast("Remove this item's payments first, then remove the amount.");
-      return;
-    }
-    if (!window.confirm(`Remove ${item.reason || "this amount"} from ${debt.person}'s debt?`)) return;
-    debt.items = debt.items.filter((entry) => entry.id !== item.id);
-    if (!debt.items.length) {
-      state.moneyOwed = state.moneyOwed.filter((entry) => entry.id !== debt.id);
+    if (!await askAction("Remove amount?", `Remove ${owedMoney(item.amount)} for ${owedItemName(debt, item)} from ${debt.person}’s record?`, "Remove")) return;
+    if (selectedDebt() !== debt) return;
+    debt.items = debt.items.filter(entry => entry.id !== item.id);
+    if (!debt.items.length) state.moneyOwed = state.moneyOwed.filter(entry => entry.id !== debt.id);
+    else debt.amount = roundMoney(debt.items.reduce((total, entry) => total + entry.amount, 0));
+    finishOwedChange("Amount removed.");
+  }
+
+  async function removeMoneyOwed() {
+    const debt = selectedDebt();
+    if (!debt || !await askAction("Delete entire record?", `All items and payments for ${debt.person} will be deleted. This cannot be undone.`, "Delete record")) return;
+    if (selectedDebt() !== debt) return;
+    state.moneyOwed = state.moneyOwed.filter(item => item.id !== debt.id);
+    finishOwedChange("Record deleted.");
+  }
+
+  function bindOwedEvents() {
+    owedUI("owedOpen").addEventListener("click", () => setOwedView(false));
+    owedUI("owedSettled").addEventListener("click", () => setOwedView(true));
+    owedUI("owedSearch").addEventListener("input", renderOwedList);
+    owedUI("owedSort").addEventListener("change", renderOwedList);
+    els.moneyOwedList.addEventListener("click", event => {
+      const id = event.target.closest("[data-owed-id]")?.dataset.owedId;
+      if (id) openOwedDetail(id);
+    });
+    els.moneyOwedContent.querySelectorAll("[data-dismiss]").forEach(button =>
+      button.addEventListener("click", () => button.closest("dialog").close()));
+    owedUI("moneyOwedDetail").addEventListener("close", () => {
+      if (owedUI("moneyOwedDetail").open) return;
+      const row = Array.from(els.moneyOwedList.children).find(button => button.dataset.owedId === selectedOwedId);
+      row?.focus({ preventScroll: true });
       selectedOwedId = null;
-    } else debt.amount = roundMoney(debt.items.reduce((total, entry) => total + entry.amount, 0));
-    if (editingOwedItemId === item.id) editingOwedItemId = null;
-    saveState(); renderMoneyOwed(); showToast("Amount removed.");
-  }
-
-  function cancelOwedItemEdit() {
-    editingOwedItemId = null;
-    els.owedAddToTabForm.reset();
-    renderMoneyOwed();
-  }
-
-  function removeMoneyOwed() {
-    const debt = state.moneyOwed.find((item) => item.id === selectedOwedId);
-    if (!debt || !window.confirm(`Remove ${debt.person}'s debt record?`)) return;
-    state.moneyOwed = state.moneyOwed.filter((item) => item.id !== debt.id); selectedOwedId = null;
-    saveState(); renderMoneyOwed(); showToast("Debt removed.");
+    });
+    owedUI("openOwedForm").addEventListener("click", () => {
+      selectedOwedId = null;
+      openOwedItem();
+    });
+    els.owedPerson.addEventListener("input", updateOwedMatches);
+    els.owedPerson.addEventListener("focus", () => {
+      if (!matchedOwedId && els.owedPerson.value) updateOwedMatches();
+    });
+    els.owedPerson.addEventListener("keydown", navigateOwedMatches);
+    els.owedPerson.addEventListener("blur", hideOwedMatches);
+    els.owedPeopleOptions.addEventListener("mousedown", event => event.preventDefault());
+    els.owedPeopleOptions.addEventListener("click", event => {
+      const option = event.target.closest("[data-match-id]");
+      if (option) chooseOwedMatch(option);
+    });
+    owedUI("openOwedItem").addEventListener("click", () => openOwedItem());
+    owedUI("openOwedPayment").addEventListener("click", () => openOwedPayment());
+    owedUI("owedChangeDate").addEventListener("click", () => {
+      els.owedCreatedDate.value = selectedDebt().createdDate;
+      openOwedEditor(els.owedCreatedDateForm, "Edit record start date", els.owedCreatedDate);
+    });
+    [els.owedAmount, els.owedPaymentAmount].forEach(field =>
+      field.addEventListener("input", () => field.setCustomValidity("")));
+    els.owedPaymentAmount.addEventListener("input", previewOwedPayment);
+    els.owedPaymentItem.addEventListener("change", updateOwedPaymentLimit);
+    owedUI("owedPayFull").addEventListener("click", () => {
+      els.owedPaymentAmount.value = els.owedPaymentAmount.max;
+      els.owedPaymentAmount.setCustomValidity("");
+      previewOwedPayment();
+    });
+    els.moneyOwedForm.addEventListener("submit", addMoneyOwed);
+    els.owedCreatedDateForm.addEventListener("submit", updateOwedCreatedDate);
+    owedUI("owedItems").addEventListener("click", handleOwedItemAction);
+    els.moneyPaymentForm.addEventListener("submit", recordOwedPayment);
+    els.owedPaymentHistory.addEventListener("click", handleOwedPaymentAction);
+    els.deleteOwedDebt.addEventListener("click", removeMoneyOwed);
   }
 
   function renderCurrencySymbols() {
@@ -1614,106 +1959,103 @@
     });
   }
 
+  function selectWorkView(view) {
+    document.querySelectorAll("[data-work-view]").forEach(button =>
+      button.setAttribute("aria-pressed", String(button.dataset.workView === view)));
+    document.querySelectorAll("[data-work-panel]").forEach(panel =>
+      panel.classList.toggle("hidden", panel.dataset.workPanel !== view));
+  }
+
+  function startShift(date = todayIso()) {
+    resetEntryForm();
+    els.workDate.value = date;
+    els.shiftDialog.showModal();
+    els.hoursWorked.focus();
+  }
+
+  function openRateSettings() {
+    const daily = els.invoiceDialog.open && !entriesNeedHourlyRate(entriesForCompany(selectedInvoiceCompany()));
+    els.invoiceDialog.close();
+    openSettings();
+    const field = daily ? els.dailyRate : els.defaultRate;
+    field.focus();
+    field.scrollIntoView({ block: "center" });
+  }
+
   function renderSummary() {
-    const hours = currentHours();
-    const company = selectedInvoiceCompany();
-    const companyEntries = entriesForCompany(company);
-    const companyTotal = entriesTotal(companyEntries);
-    els.summaryHours.textContent = formatHours(hours);
-    els.summaryRate.textContent = money(hourlyRate());
-    els.summaryTotal.textContent = money(currentTotal());
+    const companyEntries = entriesForCompany(selectedInvoiceCompany());
+    const needsRate = entriesNeedHourlyRate(companyEntries) && hourlyRate() <= 0;
+    const needsDaily = entriesFixedTotal(companyEntries) > 0 && dailyWage() <= 0;
+    els.summaryHours.textContent = formatHours(currentHours()) + " hrs";
+    els.summaryRate.textContent = hourlyRate() > 0 ? money(hourlyRate()) + "/hr" : "Set hourly rate";
+    const missingRate = !hourlyRate() && entriesNeedHourlyRate(state.entries);
+    els.summaryTotal.textContent = missingRate ? "Rate needed" : money(currentTotal());
     els.summaryInvoices.textContent = state.invoices.length;
-    els.createInvoice.disabled = !companyEntries.length || (entriesNeedHourlyRate(companyEntries) && hourlyRate() <= 0);
-    els.invoiceHelp.textContent = companyEntries.length
-      ? `${billingSummary(companyEntries)} for ${company} (${money(companyTotal)}) ready for invoice ${state.settings.nextInvoiceNumber || "1"}.`
-      : "Add work first, then create an invoice when you are ready.";
+    els.newInvoice.disabled = !state.entries.length;
+    els.createInvoice.disabled = !companyEntries.length || needsRate || needsDaily;
+    els.invoiceTotal.textContent = money(entriesTotal(companyEntries));
+    els.invoiceRate.classList.toggle("hidden", !needsRate && !needsDaily);
+    els.invoiceHelp.textContent = needsRate ? "Set an hourly rate to bill these hours."
+      : needsDaily ? "Set a daily wage or hourly rate to bill fixed charges."
+      : companyEntries.length ? billingSummary(companyEntries) + " · " + invoiceWorkDaysLabel({ entries: companyEntries, rate: hourlyRate() })
+      : "No unbilled shifts for this company.";
     els.invoiceNumber.value = state.settings.nextInvoiceNumber || "1";
   }
 
   function renderLog() {
-    const entries = sortedEntries(state.entries);
-    els.logCount.textContent = `${entries.length} ${entries.length === 1 ? "work day" : "work days"}`;
+    const entries = sortedEntries(state.entries).reverse();
+    els.logCount.textContent = entries.length + (entries.length === 1 ? " entry" : " entries");
+    els.logCount.parentElement.classList.toggle("hidden", !entries.length);
     els.emptyLog.classList.toggle("hidden", entries.length > 0);
-    els.logList.innerHTML = entries
-      .map(
-        (entry) => `
-          <article class="work-card">
-            <div class="work-card-header">
-              <div>
-                <strong>${escapeHtml(formatWorkDate(entry.date))}</strong>
-              <span>${escapeHtml(entry.work || "Manual Labour")}</span>
-            </div>
-              <span class="badge">${escapeHtml(entryQuantityLabel(entry))}</span>
-            </div>
-            <div class="work-meta">
-              <span>${escapeHtml(entryCompanyName(entry))}</span>
-              <span>${entryIsFixed(entry) ? "Fixed amount" : "Hourly"}</span>
-              <span>${money(entryAmount(entry))}</span>
-            </div>
-            <div class="card-actions">
-              <button class="icon-button ghost" type="button" data-action="edit-entry" data-id="${entry.id}">
-                <i data-lucide="pencil"></i>
-                <span>Edit</span>
-              </button>
-              <button class="icon-button ghost danger-text" type="button" data-action="delete-entry" data-id="${entry.id}">
-                <i data-lucide="trash-2"></i>
-                <span>Delete</span>
-              </button>
-            </div>
-          </article>
-        `
-      )
-      .join("");
+    els.logList.innerHTML = entries.map(entry => {
+      const date = parseIsoDate(entry.date);
+      const month = date.toLocaleDateString(undefined, { month: "short" });
+      const day = date.toLocaleDateString(undefined, { weekday: "short" }) + (date.getFullYear() === new Date().getFullYear() ? "" : " " + date.getFullYear());
+      const company = entryCompanyName(entry);
+      const amount = !entryIsFixed(entry) && !hourlyRate() ? "Rate needed" : money(entryAmount(entry));
+      return `<button class="shift-row" type="button" data-action="edit-entry" data-id="${escapeHtml(entry.id)}" aria-haspopup="dialog">
+        <span class="shift-date"><small>${escapeHtml(month)}</small>${date.getDate()}</span>
+        <span class="shift-copy"><strong>${escapeHtml(entry.work || "Manual Labour")}</strong>
+          <small><i class="company-dot" style="${companyColorStyle(company)}"></i>${escapeHtml(company)} · ${escapeHtml(day)}</small>
+        </span>
+        <span class="shift-amount"><strong>${escapeHtml(amount)}</strong><small>${escapeHtml(entryQuantityLabel(entry))}</small></span>
+        <i data-lucide="pencil" aria-hidden="true"></i><span class="sr-only">Edit shift</span>
+      </button>`;
+    }).join("");
   }
 
   function renderHistory() {
-    els.historyCount.textContent = `${state.invoices.length} ${state.invoices.length === 1 ? "invoice" : "invoices"}`;
-    els.emptyHistory.classList.toggle("hidden", state.invoices.length > 0);
-    els.historyList.innerHTML = state.invoices
-      .map((invoice) => {
-        const paid = invoiceIsPaid(invoice);
-        return `
-          <article class="history-card">
-            <div class="history-card-header">
-              <div>
-                <strong>Invoice ${escapeHtml(invoice.number)}</strong>
-                <span>${escapeHtml(invoiceCompanyName(invoice))} - ${escapeHtml(formatShortDate(invoice.date))}</span>
-              </div>
-              <div class="history-badges">
-                <span class="status-badge ${paid ? "paid" : "unpaid"}">
-                  <i data-lucide="${paid ? "check-circle-2" : "clock-3"}"></i>
-                  <span>${paid ? "Paid" : "Unpaid"}</span>
-                </span>
-                <span class="badge">${money(invoice.total, invoice.currency)}</span>
-              </div>
-            </div>
-            <div class="history-meta">
-              <span>${escapeHtml(billingSummary(invoice.entries || [], invoice.currency, invoice.rate))}</span>
-              <span>${escapeHtml(formatShortDate(invoice.periodStart))} to ${escapeHtml(formatShortDate(invoice.periodEnd))}</span>
-              ${paid && invoice.paidAt ? `<span>Paid ${escapeHtml(formatShortDate(invoice.paidAt))}</span>` : ""}
-            </div>
-            <div class="button-group">
-              <button class="icon-button paid-toggle ${paid ? "is-paid" : "is-unpaid"}" type="button" data-action="${paid ? "mark-unpaid" : "mark-paid"}" data-id="${invoice.id}">
-                <i data-lucide="${paid ? "rotate-ccw" : "check-circle-2"}"></i>
-                <span>${paid ? "Undo Paid" : "Mark Paid"}</span>
-              </button>
-              <button class="icon-button secondary" type="button" data-action="download-pdf" data-id="${invoice.id}">
-                <i data-lucide="file-down"></i>
-                <span>PDF</span>
-              </button>
-              <button class="icon-button secondary" type="button" data-action="download-word" data-id="${invoice.id}">
-                <i data-lucide="file-text"></i>
-                <span>Word</span>
-              </button>
-              <button class="icon-button ghost danger-text" type="button" data-action="return-invoice" data-id="${invoice.id}">
-                <i data-lucide="undo-2"></i>
-                <span>Return To Log</span>
-              </button>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
+    const filter = els.invoiceFilter.value;
+    const invoices = state.invoices.filter(invoice => filter === "all" || invoiceIsPaid(invoice) === (filter === "paid"));
+    els.historyCount.textContent = invoices.length + (invoices.length === 1 ? " invoice" : " invoices");
+    els.emptyHistory.classList.toggle("hidden", invoices.length > 0);
+    els.emptyHistory.querySelector("h2").textContent = filter === "all" ? "No invoices yet" : "No " + filter + " invoices";
+    els.emptyHistory.querySelector("p").textContent = filter === "all" ? "Invoices you create will appear here." : "Choose All invoices to see your history.";
+    els.historyList.innerHTML = invoices.map(invoice => {
+      const paid = invoiceIsPaid(invoice);
+      const id = escapeHtml(invoice.id);
+      const period = formatShortDate(invoice.periodStart) + (invoice.periodEnd !== invoice.periodStart ? " – " + formatShortDate(invoice.periodEnd) : "");
+      return `<details class="invoice-row">
+        <summary>
+          <span class="invoice-symbol"><i data-lucide="file-text" aria-hidden="true"></i></span>
+          <span class="shift-copy"><strong>${escapeHtml(invoiceCompanyName(invoice))}</strong>
+            <small>Invoice ${escapeHtml(invoice.number)} · ${escapeHtml(formatShortDate(invoice.date))}</small>
+          </span>
+          <span class="shift-amount"><strong>${money(invoice.total, invoice.currency)}</strong>
+            <span class="status-badge ${paid ? "paid" : "unpaid"}">${paid ? "Paid" : "Unpaid"}</span>
+          </span>
+          <i data-lucide="chevron-down" aria-hidden="true"></i>
+        </summary>
+        <p>${escapeHtml(period)} · ${escapeHtml(billingSummary(invoice.entries || [], invoice.currency, invoice.rate))}${paid && invoice.paidAt ? " · Paid " + escapeHtml(formatShortDate(invoice.paidAt)) : ""}</p>
+        <div class="invoice-actions">
+          <button class="icon-button paid-toggle ${paid ? "is-paid" : "is-unpaid"}" type="button" data-action="${paid ? "mark-unpaid" : "mark-paid"}" data-id="${id}">
+            <i data-lucide="${paid ? "rotate-ccw" : "circle-check"}"></i>${paid ? "Undo paid" : "Mark paid"}</button>
+          <button class="icon-button ghost" type="button" data-action="download-pdf" data-id="${id}"><i data-lucide="file-down"></i>PDF</button>
+          <button class="icon-button ghost" type="button" data-action="download-word" data-id="${id}"><i data-lucide="file-text"></i>Word</button>
+          <button class="quiet-action" type="button" data-action="return-invoice" data-id="${id}"><i data-lucide="undo-2"></i>Return to log</button>
+        </div>
+      </details>`;
+    }).join("");
   }
 
   function renderPlexPayments() {
@@ -1812,9 +2154,64 @@
     const selected = select.selectedOptions[0];
     const trigger = picker.querySelector(".plex-picker-trigger");
     const menu = picker.querySelector(".plex-picker-menu");
-    if (!selected || !trigger || !menu) return;
-    trigger.innerHTML = `<i class="plex-picker-icon" data-lucide="${plexPickerIcon(type, selected.value)}" aria-hidden="true"></i><span>${escapeHtml(selected.textContent)}</span><i class="plex-picker-chevron" data-lucide="chevron-down" aria-hidden="true"></i>`;
-    menu.innerHTML = Array.from(select.options).map((option) => `<button type="button" role="option" aria-selected="${option.selected}" data-picker-type="${type}" data-picker-value="${escapeHtml(option.value)}" data-tier="${type === "tier" ? escapeHtml(plexTierSlug(option.value)) : ""}"><i class="plex-picker-icon" data-lucide="${plexPickerIcon(type, option.value)}" aria-hidden="true"></i><span>${escapeHtml(option.textContent)}</span></button>`).join("");
+    const icon = option => plexPickerIcon(type, option.dataset.tier || option.value);
+    if (picker.classList.contains("is-open")) closePlexPicker(picker);
+    trigger.disabled = !selected;
+    if (type === "tier") {
+      picker.dataset.tier = selected?.dataset.tier || "none";
+      els.plexPlanForm.querySelector("[type=submit]").disabled = !selected;
+    }
+    trigger.innerHTML = selected
+      ? `<i class="plex-picker-icon" data-lucide="${icon(selected)}" aria-hidden="true"></i><span id="${select.id}Value">${escapeHtml(selected.textContent)}</span><i class="plex-picker-chevron" data-lucide="chevron-down" aria-hidden="true"></i>`
+      : `<span id="${select.id}Value">Unavailable</span>`;
+    menu.innerHTML = Array.from(select.options).map(option => `
+      <button type="button" role="option" tabindex="-1" aria-selected="${option.selected}" data-picker-type="${type}" data-picker-value="${escapeHtml(option.value)}" data-tier="${escapeHtml(option.dataset.tier || "")}">
+        <i class="plex-picker-icon" data-lucide="${icon(option)}" aria-hidden="true"></i>
+        <span>${escapeHtml(option.textContent)}</span>
+      </button>`).join("");
+  }
+
+  function closePlexPicker(picker, restoreFocus = false) {
+    if (!picker) return;
+    const trigger = picker.querySelector(".plex-picker-trigger");
+    trigger.setAttribute("aria-expanded", "false");
+    picker.classList.remove("is-open", "opens-up");
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  function openPlexPicker(picker) {
+    const trigger = picker.querySelector(".plex-picker-trigger");
+    if (trigger.disabled) return;
+    closePlexPicker(document.querySelector(".plex-custom-picker.is-open"));
+    trigger.setAttribute("aria-expanded", "true");
+    picker.classList.add("is-open");
+    const menu = picker.querySelector(".plex-picker-menu");
+    const { top, bottom } = trigger.getBoundingClientRect();
+    const below = window.innerHeight - bottom;
+    const above = top > below && below < Math.min(284, menu.scrollHeight) + 18;
+    picker.classList.toggle("opens-up", above);
+    menu.style.maxHeight = Math.max(88, Math.min(284, (above ? top : below) - 18)) + "px";
+    const current = menu.querySelector('[aria-selected="true"]');
+    current.focus({ preventScroll: true });
+    current.scrollIntoView({ block: "nearest" });
+  }
+
+  function handlePickerKeys(event) {
+    const picker = event.target.closest(".plex-custom-picker");
+    if (!picker) return;
+    if (!picker.classList.contains("is-open")) {
+      if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        openPlexPicker(picker);
+      }
+      return;
+    }
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") event.preventDefault();
+      closePlexPicker(picker, true);
+    } else {
+      moveMenuFocus(event, picker.querySelectorAll('[role="option"]'));
+    }
   }
 
   function renderPlexCustomPickers() {
@@ -1857,71 +2254,119 @@
     return data;
   }
 
-  function plexImportMessage(message = "", error = false) {
-    els.plexImportStatus.textContent = message;
-    els.plexImportStatus.classList.toggle("error", error);
+  function plexSettingsMessage(target, message = "", error = false) {
+    target.textContent = message;
+    target.classList.toggle("error", error);
+  }
+
+  function updatePlexSelection() {
+    const inputs = els.plexImportList.querySelectorAll("input");
+    const count = els.plexImportList.querySelectorAll("input:checked").length;
+    els.plexImportAll.checked = count > 0 && count === inputs.length;
+    els.plexImportAll.indeterminate = count > 0 && count < inputs.length;
+    els.plexImportSave.textContent = count ? `Import (${count})` : "Import";
+    els.plexImportSave.disabled = !count || plexImport.busy;
+  }
+
+  function plexSettingsAvatar(user, url) {
+    const avatar = url
+      ? `<img src="${escapeHtml(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+      : escapeHtml(plexInitial(user.displayName));
+    return `<span class="plexpoint-import-avatar" aria-hidden="true">${avatar}</span>`;
   }
 
   function renderPlexImportUsers() {
-    const available = plexImport.users.filter((user) => user.status === "available");
-    els.plexImportList.innerHTML = available.map((user) => {
-      const avatar = user.avatarUrl
-        ? `<img src="${escapeHtml(user.avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-        : `<span>${escapeHtml(plexInitial(user.displayName))}</span>`;
-      return `<label class="plexpoint-import-user"><input type="checkbox" value="${escapeHtml(user.overseerrId)}" data-plex-import-user /><span class="plexpoint-import-avatar">${avatar}</span><span><strong>${escapeHtml(user.displayName)}</strong><small>${escapeHtml(user.username)} · ${escapeHtml(user.email)}</small></span></label>`;
-    }).join("");
-    els.plexImportList.classList.toggle("hidden", available.length === 0);
-    els.plexImportFooter.classList.toggle("hidden", available.length === 0);
-    els.plexImportAll.checked = false;
+    const available = plexImport.users.filter(user => user.status === "available");
+    els.plexImportList.innerHTML = available.map(user => `
+      <label class="plexpoint-import-user">
+        <input type="checkbox" value="${escapeHtml(user.overseerrId)}" data-plex-import-user />
+        ${plexSettingsAvatar(user, user.avatarUrl)}
+        <span><strong>${escapeHtml(user.displayName)}</strong><small>${escapeHtml([user.username, user.email].filter(Boolean).join(" · "))}</small></span>
+      </label>`).join("");
+    els.plexImportList.classList.toggle("hidden", !available.length);
+    els.plexImportFooter.classList.toggle("hidden", !available.length);
+    els.plexImportLoad.className = available.length ? "icon-only ghost" : "secondary-button";
+    els.plexImportLoad.querySelector("span").classList.toggle("sr-only", Boolean(available.length));
+    els.plexImportLoad.title = available.length ? "Refresh users" : "Load users";
+    updatePlexSelection();
   }
 
   function renderManagedPlexUsers() {
-    const users = plexManager.users.filter((user) => user.accountStatus !== "disabled");
-    els.plexManagedUsers.innerHTML = users.length ? users.map((user) => {
-      const avatar = user.plexProfileAvatarUrl
-        ? `<img src="${escapeHtml(user.plexProfileAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-        : `<span>${escapeHtml(plexInitial(user.displayName))}</span>`;
-      return `<article class="plexpoint-managed-user"><span class="plexpoint-import-avatar">${avatar}</span><span><strong>${escapeHtml(user.displayName)}</strong><small>${escapeHtml(user.plexUsername || user.email)}</small></span><div><button class="icon-only ghost" type="button" data-plex-user-action="rename" data-plex-user-id="${escapeHtml(user.id)}" title="Rename ${escapeHtml(user.displayName)}"><i data-lucide="pencil"></i></button><button class="icon-only ghost danger" type="button" data-plex-user-action="remove" data-plex-user-id="${escapeHtml(user.id)}" title="Remove ${escapeHtml(user.displayName)}"><i data-lucide="trash-2"></i></button></div></article>`;
-    }).join("") : "<p class=\"settings-note\">No active payment users loaded yet.</p>";
+    const query = els.plexManagedSearch.value.trim().toLowerCase();
+    const users = plexManager.users.filter(user => !query ||
+      [user.displayName, user.plexUsername, user.email].some(value => value?.toLowerCase().includes(query)));
+    els.plexManagedUsers.innerHTML = users.map(user => `
+      <article class="plexpoint-managed-user">
+        ${plexSettingsAvatar(user, user.plexProfileAvatarUrl)}
+        <span><strong>${escapeHtml(user.displayName)}</strong><small>${escapeHtml(user.plexUsername || user.email || "")}</small></span>
+        <div>
+          <button class="icon-only ghost" type="button" data-plex-user-action="rename" data-plex-user-id="${escapeHtml(user.id)}" aria-label="Rename ${escapeHtml(user.displayName)}" title="Rename member"><i data-lucide="pencil" aria-hidden="true"></i></button>
+          <button class="icon-only ghost danger" type="button" data-plex-user-action="remove" data-plex-user-id="${escapeHtml(user.id)}" aria-label="Remove ${escapeHtml(user.displayName)}" title="Remove member"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+        </div>
+      </article>`).join("") || `<p class="settings-note">${query ? "No matching members." : "No members yet. Choose Import to add members from Overseerr."}</p>`;
     refreshIcons();
   }
 
   async function loadManagedPlexUsers() {
-    plexImportMessage("Loading payment users…");
-    try { await loadPlexManager(); renderManagedPlexUsers(); plexImportMessage(""); }
-    catch (error) { plexImportMessage(error.message || "Could not load payment users.", true); }
+    if (plexImport.busy) return;
+    setPlexImportBusy(true);
+    plexSettingsMessage(els.plexManageStatus, "Loading members…");
+    try {
+      const loaded = await loadPlexManager({ listOnly: true });
+      if (loaded) plexSettingsMessage(els.plexManageStatus);
+    } finally {
+      setPlexImportBusy(false);
+    }
   }
 
   async function managePlexUser(event) {
     const button = event.target.closest("[data-plex-user-action]");
     if (!button || plexImport.busy) return;
-    const user = plexManager.users.find((item) => item.id === button.dataset.plexUserId);
+    const user = plexManager.users.find(item => String(item.id) === button.dataset.plexUserId);
     if (!user) return;
-    if (button.dataset.plexUserAction === "rename") {
-      const displayName = window.prompt("Customer name", user.displayName);
-      if (displayName === null || displayName.trim() === user.displayName) return;
-      setPlexImportBusy(true); plexImportMessage("Saving name…");
-      try {
-        await plexRequest("billing", { action: "rename_user", userId: user.id, displayName: displayName.trim() });
-        await loadPlexManager(); renderManagedPlexUsers(); plexImportMessage("Customer renamed.");
-      } catch (error) { plexImportMessage(error.message || "Could not rename this customer.", true); }
-      finally { setPlexImportBusy(false); }
-      return;
-    }
-    if (!window.confirm(`Remove ${user.displayName} from the payment manager? Their payment history will be kept.`)) return;
-    setPlexImportBusy(true); plexImportMessage("Removing customer…");
+    const rename = button.dataset.plexUserAction === "rename";
+    const result = rename
+      ? await askAction("Rename member", "Change the name shown in PlexPoint billing.", "Save name", { value: user.displayName, danger: false })
+      : await askAction("Remove member?", `Remove ${user.displayName} from billing? Their payment history will be kept.`, "Remove");
+    if (!result || result === user.displayName || !plexManager.users.includes(user)) return;
+    setPlexImportBusy(true);
+    const status = els.plexManageStatus;
+    plexSettingsMessage(status, rename ? "Saving name…" : "Removing member…");
     try {
-      await plexRequest("billing", { action: "remove_user", userId: user.id });
-      if (plexManager.selectedId === user.id) { plexManager.selectedId = null; plexManager.detail = null; }
-      await loadPlexManager(); renderManagedPlexUsers(); plexImportMessage("Customer removed from the payment manager.");
-    } catch (error) { plexImportMessage(error.message || "Could not remove this customer.", true); }
-    finally { setPlexImportBusy(false); }
+      const changes = rename ? { action: "rename_user", displayName: result } : { action: "remove_user" };
+      await plexRequest("billing", { ...changes, userId: user.id });
+      if (plexManager.selectedId === user.id) {
+        if (!rename) {
+          ++plexSelectionVersion;
+          plexManager.selectedId = null;
+          plexManager.detail = null;
+          renderPlexDetail();
+        } else if (plexManager.detail) {
+          plexManager.detail.account.displayName = result;
+          els.plexCustomerName.textContent = result;
+        }
+      }
+      if (await loadPlexManager({ listOnly: true })) {
+        plexSettingsMessage(status, rename ? "Member renamed." : "Member removed from billing.");
+      }
+    } catch (error) {
+      plexSettingsMessage(status, error.message || "Could not update this member.", true);
+    } finally {
+      setPlexImportBusy(false);
+      if (status.offsetWidth) {
+        els.settingsContent.scrollTop = 0;
+        els.plexManagedSearch.focus({ preventScroll: true });
+      }
+    }
   }
 
   function setPlexImportBusy(busy) {
     plexImport.busy = busy;
-    for (const control of [els.plexImportLoad, els.plexImportAll, els.plexImportSave, els.plexDemoUsers, els.plexDemoToggle]) control.disabled = busy;
+    els.plexpointSettings.setAttribute("aria-busy", String(busy));
+    for (const control of [els.plexUsersLoad, els.plexImportLoad, els.plexImportAll, els.plexDemoUsers, els.plexDemoToggle]) control.disabled = busy;
+    els.plexManagedUsers.inert = busy;
     for (const control of els.plexImportList.querySelectorAll("input")) control.disabled = busy;
+    updatePlexSelection();
   }
 
   function renderPlexDemoToggle() {
@@ -1929,47 +2374,54 @@
     els.plexDemoToggle.checked = Boolean(plexDemoStatus.active);
     els.plexDemoToggle.disabled = !added || plexImport.busy;
     els.plexDemoUsers.classList.toggle("hidden", added);
+    els.plexDemoOption.classList.toggle("hidden", !added);
   }
 
   async function loadPlexDemoStatus() {
+    els.plexDemoUsers.classList.add("hidden");
+    els.plexDemoOption.classList.add("hidden");
+    plexSettingsMessage(els.plexDemoStatus, "Checking demo members…");
     try {
       plexDemoStatus = await plexRequest("billing", { action: "demo_users_status" });
       renderPlexDemoToggle();
+      plexSettingsMessage(els.plexDemoStatus);
     } catch (error) {
-      plexImportMessage(error.message || "Could not load the demo-user setting.", true);
+      plexSettingsMessage(els.plexDemoStatus, error.message || "Could not load the demo member setting.", true);
     }
   }
 
   async function createPlexDemoUsers() {
     if (plexImport.busy) return;
     setPlexImportBusy(true);
-    plexImportMessage("Adding 48 paid demo customers…");
+    plexSettingsMessage(els.plexDemoStatus, "Adding 48 demo members…");
     try {
       const result = await plexRequest("billing", { action: "create_demo_users" });
-      const created = Number(result.created || 0);
-      plexImportMessage(created
-        ? `${created} paid demo users added — £${(Number(result.monthlyTotalMinor || 0) / 100).toFixed(2)} monthly in total.`
-        : "The 48 paid demo users are already in the payment manager.");
-      await loadPlexManager();
-      renderManagedPlexUsers();
+      await loadPlexManager({ listOnly: true });
       await loadPlexDemoStatus();
-    } catch (error) { plexImportMessage(error.message || "Could not add demo users.", true); }
-    finally { setPlexImportBusy(false); renderPlexDemoToggle(); }
+      if (!els.plexDemoStatus.classList.contains("error")) {
+        const count = Number(result.created || 0);
+        plexSettingsMessage(els.plexDemoStatus, count
+          ? `${count} demo members added at ${plexMoney(result.monthlyTotalMinor)} per month in total.`
+          : "Demo members have already been added.");
+      }
+    } catch (error) {
+      plexSettingsMessage(els.plexDemoStatus, error.message || "Could not add demo members.", true);
+    } finally {
+      setPlexImportBusy(false);
+    }
   }
 
   async function setPlexDemoUsersEnabled() {
     if (plexImport.busy || !Number(plexDemoStatus.total || 0)) return;
     const enabled = els.plexDemoToggle.checked;
     setPlexImportBusy(true);
-    plexImportMessage(enabled ? "Showing paid demo users…" : "Hiding paid demo users…");
+    plexSettingsMessage(els.plexDemoStatus, enabled ? "Showing demo members…" : "Hiding demo members…");
     try {
       plexDemoStatus = await plexRequest("billing", { action: "set_demo_users_enabled", enabled });
-      await loadPlexManager();
-      renderManagedPlexUsers();
-      plexImportMessage(enabled ? "Paid demo users are now visible." : "Paid demo users are now hidden.");
+      await loadPlexManager({ listOnly: true });
+      plexSettingsMessage(els.plexDemoStatus, enabled ? "Demo members are now visible." : "Demo members are now hidden.");
     } catch (error) {
-      els.plexDemoToggle.checked = !enabled;
-      plexImportMessage(error.message || "Could not update the demo-user setting.", true);
+      plexSettingsMessage(els.plexDemoStatus, error.message || "Could not update the demo member setting.", true);
     } finally {
       setPlexImportBusy(false);
       renderPlexDemoToggle();
@@ -1979,33 +2431,33 @@
   async function loadPlexImportUsers() {
     if (plexImport.busy) return;
     setPlexImportBusy(true);
-    plexImportMessage("Loading Overseerr users…");
+    plexSettingsMessage(els.plexImportStatus, "Loading Overseerr users…");
     try {
       const data = await plexRequest("overseerr-users");
       if (!Array.isArray(data.users)) throw new Error("Overseerr returned an unexpected user list.");
       plexImport.users = data.users;
       renderPlexImportUsers();
       const count = data.users.filter((user) => user.status === "available").length;
-      plexImportMessage(count ? `Choose from ${count} user${count === 1 ? "" : "s"} ready to import.` : "Every usable Overseerr user is already in the payment manager.");
-    } catch (error) { plexImportMessage(error.message || "Could not load Overseerr users.", true); }
+      plexSettingsMessage(els.plexImportStatus, count ? `${count} user${count === 1 ? "" : "s"} available to import.` : "Everyone available is already in PlexPoint billing.");
+    } catch (error) { plexSettingsMessage(els.plexImportStatus, error.message || "Could not load Overseerr users.", true); }
     finally { setPlexImportBusy(false); refreshIcons(); }
   }
 
   async function importPlexUsers() {
     if (plexImport.busy) return;
     const userIds = [...els.plexImportList.querySelectorAll("input[data-plex-import-user]:checked")].map((input) => Number(input.value));
-    if (!userIds.length) { plexImportMessage("Choose at least one user to import.", true); return; }
+    if (!userIds.length) { plexSettingsMessage(els.plexImportStatus, "Choose at least one user to import.", true); return; }
     setPlexImportBusy(true);
-    plexImportMessage("Importing selected users…");
+    plexSettingsMessage(els.plexImportStatus, "Importing selected users…");
     try {
       const result = await plexRequest("overseerr-users", { action: "import_users", userIds });
       const imported = Array.isArray(result.imported) ? result.imported.length : 0;
-      plexImportMessage(imported ? `${imported} user${imported === 1 ? "" : "s"} imported into the payment manager.` : "No new users were imported.");
+      plexSettingsMessage(els.plexImportStatus, imported ? `${imported} user${imported === 1 ? "" : "s"} imported into the payment manager.` : "No new users were imported.");
       const importedIds = new Set((result.imported || []).map((user) => user.overseerrId));
       plexImport.users = plexImport.users.map((user) => importedIds.has(user.overseerrId) ? { ...user, status: "imported" } : user);
       renderPlexImportUsers();
-      await loadPlexManager();
-    } catch (error) { plexImportMessage(error.message || "Could not import those users.", true); }
+      await loadPlexManager({ listOnly: true });
+    } catch (error) { plexSettingsMessage(els.plexImportStatus, error.message || "Could not import those users.", true); }
     finally { setPlexImportBusy(false); }
   }
 
@@ -2020,19 +2472,22 @@
     return data;
   }
 
+  function memberGroup(user) {
+    const [status, tone] = plexSimpleStatus(user);
+    if (tone === "due_soon") return "soon";
+    if (tone === "none" || status === "No payment needed") return "other";
+    return tone;
+  }
+
   function renderPlexSummary() {
-    const now = Date.now();
-    const soon = now + (7 * 24 * 60 * 60 * 1000);
-    const active = plexManager.users.filter((user) => user.accountStatus === "enabled" && user.subscription?.status === "enabled");
-    const dueSoon = active.filter((user) => {
-      const due = Date.parse(user.billing?.nextDueAt || "");
-      return Number.isFinite(due) && due >= now && due <= soon;
-    });
-    const overdue = plexManager.users.filter((user) => plexSimpleStatus(user)[2] === 0);
+    const members = plexManager.users.filter(user => user.accountStatus === "enabled");
+    const active = members.filter(user => user.subscription?.status === "enabled");
+    const dueSoon = members.filter(user => memberGroup(user) === "soon");
+    const overdue = members.filter(user => memberGroup(user) === "overdue");
     const revenueMinor = active.reduce((total, user) => total + Number(user.subscription?.monthlyPriceMinor || 0), 0);
     const currency = active.find((user) => user.subscription?.currency)?.subscription?.currency || "GBP";
     els.plexMonthlyRevenue.textContent = plexMoney(revenueMinor, currency);
-    els.plexActiveCustomers.textContent = String(active.length);
+    els.plexActiveCustomers.textContent = active.length + (active.length === 1 ? " active member" : " active members");
     els.plexDueSoonTotal.textContent = String(dueSoon.length);
     els.plexOverdueTotal.textContent = String(overdue.length);
   }
@@ -2051,7 +2506,7 @@
     const sub = user.subscription, billing = user.billing || {};
     if (!sub?.tier) return ["No plan", "none", 4];
     if (billing.demo) return ["Paid", "paid", 3];
-    if (sub.status === "suspended" || sub.status === "cancelled") return [sub.status, "none", 4];
+    if (sub.status === "suspended" || sub.status === "cancelled") return [sub.status === "suspended" ? "Suspended" : "Cancelled", "none", 4];
     if (billing.status === "awaiting_confirmation") return ["Pending payment", "unpaid", 2];
     if (Number(sub.monthlyPriceMinor) === 0) return ["No payment needed", "paid", 4];
     const due = billing.nextDueAt ? plexDateInput(billing.nextDueAt) : "";
@@ -2065,8 +2520,9 @@
     if (!["enabled", "pending"].includes(user.subscription?.status) || !(user.subscription.monthlyPriceMinor > 0) ||
         user.billing?.status === "awaiting_confirmation" || user.billing?.demo) return "";
     const name = escapeHtml(user.displayName);
+    const label = memberGroup(user) === "paid" ? "Log next month" : "Mark paid";
     return '<button type="button" class="secondary-button plex-mark-paid" data-quick-member="' +
-      name + '" aria-label="Mark paid: ' + name + '">Mark paid</button>';
+      name + '" aria-label="' + label + ': ' + name + '">' + label + '</button>';
   }
 
   function plexQuickQuote(detail) {
@@ -2105,6 +2561,7 @@
     const dialog = plexUI("plexQuickDialog");
     if (dialog.open) return;
     const op = quickPayment = {id, button, session: savedPlexManagerSession(), quote: null, busy: false};
+    plexUI("plexQuickTitle").textContent = button.textContent;
     plexUI("plexQuickMember").textContent = button.dataset.quickMember;
     plexUI("plexQuickPreview").textContent = "";
     plexUI("plexQuickStatus").textContent = "Checking latest balance…";
@@ -2165,10 +2622,38 @@
     else void selectPlexUser(row.dataset.plexUserId, true);
   }
 
+  function showMemberView(id) {
+    document.querySelectorAll("[data-member-view]").forEach(button => {
+      const active = button.dataset.memberView === id;
+      button.setAttribute("aria-pressed", String(active));
+      plexUI(button.dataset.memberView).classList.toggle("hidden", !active);
+    });
+  }
+
+  function closeMember() {
+    const id = plexManager.selectedId;
+    ++plexSelectionVersion;
+    plexManager.detail = null;
+    plexManager.selectedId = null;
+    renderPlexDetail();
+    renderPlexUsers();
+    const row = Array.from(document.querySelectorAll("[data-plex-user-id]"))
+      .find(element => element.dataset.plexUserId === id && element.offsetWidth);
+    (row?.querySelector(".plex-member-name") || els.plexSearch).focus();
+  }
+
   function renderPlexUsers() {
     const filter = els.plexSearch.value.trim().toLowerCase();
-    const users = plexManager.users.filter((user) => user.accountStatus === "enabled" && [user.displayName, user.email, user.plexUsername].filter(Boolean)
-      .some((value) => value.toLowerCase().includes(filter))).map((user, index) => ({ user, index }));
+    const group = els.memberFilter.value;
+    document.querySelectorAll("[data-plex-filter]").forEach(button =>
+      button.setAttribute("aria-pressed", String(button.dataset.plexFilter === group)));
+    const users = plexManager.users.filter(user => user.accountStatus === "enabled" &&
+      (group === "all" || group === memberGroup(user)) &&
+      (!filter || [user.displayName, user.email, user.plexUsername].some(value => value?.toLowerCase().includes(filter)))
+    ).map((user, index) => ({ user, index }));
+    els.memberCount.textContent = String(users.length);
+    els.resetMembers.classList.toggle("hidden", group === "all" && !filter);
+    els.plexEmptyUsers.querySelector("h2").textContent = group === "all" && !filter ? "No members yet" : "No matching members";
     if (!plexSort.column) users.sort((a,b) => plexSimpleStatus(a.user)[2] - plexSimpleStatus(b.user)[2] || plexSortValue(a.user,"due") - plexSortValue(b.user,"due") || a.index-b.index);
     if (plexSort.column) {
       users.sort((left, right) => {
@@ -2182,11 +2667,12 @@
 
     plexUI("plexMemberCards").innerHTML = users.map(({user}) => {
       const [status, tone, rank] = plexSimpleStatus(user);
-      const date = user.billing?.nextDueAt && rank < 4 ? " · " + (rank === 0 ? "Billing date " : "Due ") + plexDate(user.billing.nextDueAt) : "";
-      return '<li data-plex-user-id="' + escapeHtml(user.id) + '"><div class="plex-mobile-member">' +
+      const date = user.billing?.nextDueAt && rank < 4 ? " · " + (rank === 0 ? "Due since " : "Due ") + plexDate(user.billing.nextDueAt) : "";
+      const balance = Number(user.billing?.outstandingMinor) > 0 ? " · " + plexMoney(user.billing.outstandingMinor, user.billing.currency) + " owed" : "";
+      return '<li class="' + (user.id === plexManager.selectedId ? "selected" : "") + '" data-plex-user-id="' + escapeHtml(user.id) + '"><div class="plex-mobile-member">' +
         '<button type="button" class="plex-member-name">' + escapeHtml(user.displayName) + '</button><span class="status-badge ' +
         plexStatusClass(tone) + '">' + status + '</span></div><div class="plex-mobile-meta"><span>' +
-        escapeHtml((user.subscription?.tier || "No plan") + date) + '</span>' + plexQuickButton(user) + '</div></li>';
+        escapeHtml((user.subscription?.tier || "No plan") + date + balance) + '</span>' + plexQuickButton(user) + '</div></li>';
     }).join("");
     els.plexUserRows.innerHTML = users.map(({ user }) => {
       const billing = user.billing;
@@ -2197,7 +2683,7 @@
         : `<span class="plex-avatar plex-avatar-fallback" aria-hidden="true">${escapeHtml(plexInitial(user.displayName))}</span>`;
       const outstanding = billing ? plexMoney(billing.outstandingMinor, billing.currency) : "—";
       const outstandingLabel = `<strong>${escapeHtml(outstanding)}</strong>`;
-      return `<tr class="${user.id === plexManager.selectedId ? "selected" : ""}" data-plex-user-id="${escapeHtml(user.id)}"><td><div class="plex-customer-cell">${avatar}<div><strong>${escapeHtml(user.displayName)}</strong><span>${escapeHtml(user.plexUsername || user.email)}</span></div></div></td><td><span class="plex-tier-label" data-tier="${escapeHtml(plexTierSlug(tier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", tier)}"></i>${escapeHtml(tier)}</span></td><td><span class="status-badge ${plexStatusClass(tone)}">${status}</span></td><td>${billing?.nextDueAt ? escapeHtml(plexDate(billing.nextDueAt)) : "—"}</td><td class="plex-outstanding-cell">${outstandingLabel}</td><td>${plexQuickButton(user)}</td></tr>`;
+      return `<tr class="${user.id === plexManager.selectedId ? "selected" : ""}" data-plex-user-id="${escapeHtml(user.id)}"><td><div class="plex-customer-cell">${avatar}<div><button type="button" class="plex-member-name">${escapeHtml(user.displayName)}</button><span>${escapeHtml(user.plexUsername || user.email)}</span></div></div></td><td><span class="plex-tier-label" data-tier="${escapeHtml(plexTierSlug(tier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", tier)}"></i>${escapeHtml(tier)}</span></td><td><span class="status-badge ${plexStatusClass(tone)}">${status}</span></td><td>${billing?.nextDueAt ? escapeHtml(plexDate(billing.nextDueAt)) : "—"}</td><td class="plex-outstanding-cell">${outstandingLabel}</td><td>${plexQuickButton(user)}</td></tr>`;
     }).join("");
     els.plexEmptyUsers.classList.toggle("hidden", users.length > 0);
     refreshIcons();
@@ -2210,8 +2696,8 @@
       const tiers = { "bronze tier": 1, "silver tier": 2, "gold tier": 3, "diamond tier": 4, "ruby tier": 5, "platinum tier": 6, vip: 7 };
       return tiers[(user.subscription?.tier || "").toLocaleLowerCase()] || 0;
     }
-    if (column === "status") return (billing.status || user.subscription?.status || "").toLocaleLowerCase();
-    if (column === "due") return Date.parse(billing.nextDueAt || "") || Number.MAX_SAFE_INTEGER;
+    if (column === "status") return plexSimpleStatus(user)[0].toLocaleLowerCase();
+    if (column === "due") return billing.nextDueAt ? new Date(billing.nextDueAt).getTime() : Number.MAX_SAFE_INTEGER;
     return Number(billing.outstandingMinor || 0);
   }
 
@@ -2220,7 +2706,7 @@
       const active = button.dataset.plexSort === plexSort.column;
       const direction = active ? plexSort.direction : "none";
       button.parentElement.setAttribute("aria-sort", direction === "none" ? "none" : direction === "asc" ? "ascending" : "descending");
-      button.querySelector("span").textContent = active ? (direction === "asc" ? "↑" : "↓") : "";
+      button.querySelector("span").textContent = active ? (direction === "asc" ? "↑" : "↓") : "↕";
     });
   }
 
@@ -2233,7 +2719,6 @@
 
   function renderPlexDetail() {
     const detail = plexManager.detail;
-    els.plexEmptyDetail.classList.toggle("hidden", Boolean(detail));
     els.plexDetail.classList.toggle("hidden", !detail);
     if (!detail) { renderPlexSummary(); return; }
     const { account, billing, tiers } = detail;
@@ -2241,8 +2726,10 @@
     const period = billing.currentPeriod;
     els.plexCustomerName.textContent = account.displayName;
     els.plexCustomerEmail.textContent = account.email;
-    els.plexCustomerStatus.textContent = period?.paymentStatus || subscription?.accessStatus || "No plan";
-    els.plexCustomerStatus.className = `status-badge ${plexStatusClass(period?.paymentStatus || subscription?.accessStatus)}`;
+    const member = plexManager.users.find(user => user.id === account.id);
+    const [label, tone] = plexSimpleStatus(member || {});
+    els.plexCustomerStatus.textContent = label;
+    els.plexCustomerStatus.className = "status-badge " + plexStatusClass(tone);
     const outstanding = Number(period?.outstandingMinor || 0);
     if (outstanding > 0) {
       const months = Number(period?.monthsDue || 1);
@@ -2252,14 +2739,12 @@
       els.plexArrears.textContent = "";
       els.plexArrears.classList.add("hidden");
     }
-    const selectedTierName = subscription?.tier || "";
-    els.plexTierPicker.dataset.tier = plexTierSlug(selectedTierName);
     els.plexTier.innerHTML = (tiers || []).map((tier) => `<option value="${escapeHtml(tier.id)}" data-tier="${escapeHtml(plexTierSlug(tier.name))}" ${tier.id === subscription?.tierId ? "selected" : ""}>${escapeHtml(tier.name)} — ${escapeHtml(plexMoney(tier.monthlyPriceMinor, tier.currency))} / month</option>`).join("");
     els.plexAccess.value = subscription?.accessStatus || "enabled";
     updatePlexAccessPicker();
     els.plexStartsOn.value = plexDateInput(subscription?.startsAt) || plexToday();
     els.plexNextDueOn.value = plexDateInput(subscription?.endsAt) || plexDateInput(plexAddMonths(plexToday()));
-    const payments = (billing.payments || []).filter((payment) => payment.status !== "void").slice(0, 8);
+    const payments = (billing.payments || []).filter((payment) => payment.status !== "void");
     els.plexPaymentHistory.innerHTML = payments.length ? payments.map((payment) => {
       const paymentTier = payment.tier || subscription?.tier || "Payment";
       return `<div class="plex-history-row"><div><strong class="plex-payment-tier plex-tier-label" data-tier="${escapeHtml(plexTierSlug(paymentTier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", paymentTier)}" aria-hidden="true"></i>${escapeHtml(paymentTier)}</strong><span>${escapeHtml(plexDate(payment.receivedAt))} · ${escapeHtml(payment.reference?.startsWith("SP-") ? "Logged" : payment.method || "manual")}${payment.reference && !payment.reference.startsWith("SP-") ? ` · ${escapeHtml(payment.reference)}` : ""}</span></div><div class="plex-payment-actions"><strong>${escapeHtml(plexMoney(payment.amountMinor, payment.currency))}</strong><button class="icon-only ghost" type="button" data-plex-payment-action="edit" data-payment-id="${escapeHtml(payment.id)}" title="Edit payment"><i data-lucide="pencil"></i></button><button class="icon-only ghost danger" type="button" data-plex-payment-action="remove" data-payment-id="${escapeHtml(payment.id)}" title="Remove payment"><i data-lucide="trash-2"></i></button></div></div>`;
@@ -2287,7 +2772,7 @@
           ...user,
           billing: {
             ...user.billing,
-            status: period.paymentStatus,
+            status: period.paymentStatus ?? user.billing?.status,
             nextDueAt: period.endsAt,
             amountDueMinor: period.amountDueMinor,
             outstandingMinor: period.outstandingMinor,
@@ -2297,15 +2782,24 @@
         };
       }
       plexMessage(); renderPlexUsers(); renderPlexDetail();
-      if (scroll && matchMedia("(max-width: 800px)").matches) { els.plexDetail.scrollIntoView({block:"start"}); els.plexDetail.focus({preventScroll:true}); }
+      showMemberView(scroll ? "plexPlanForm" : "plexPaymentForm");
+      if (activeProduct === "plexpoint") {
+        els.plexDetail.scrollIntoView({ block: "start" });
+        els.plexDetail.focus({ preventScroll: true });
+      }
     }
     catch (error) { if (version === plexSelectionVersion) plexMessage(error.message, true); }
   }
 
-  async function loadPlexManager() {
+  async function loadPlexManager({ listOnly = false } = {}) {
     const loadVersion = ++plexManagerLoadVersion;
     const session = savedPlexManagerSession();
     const isCurrent = () => loadVersion === plexManagerLoadVersion && session === savedPlexManagerSession();
+    if (!plexManager.loaded) {
+      plexSettingsMessage(els.settingsPlexStatus, "Loading members…");
+      els.settingsPlexLogin.classList.add("hidden");
+      els.settingsPlexRetry.classList.add("hidden");
+    }
     plexMessage("Loading live PlexPoint payment data…");
     try {
       const data = await plexRequest("users");
@@ -2313,7 +2807,15 @@
       plexManager.users = (data.users || []).filter((user) => user.accountStatus !== "disabled"); plexManager.loaded = true;
       els.plexSigninPanel.classList.add("hidden");
       els.plexLiveContent.classList.remove("hidden");
-      renderPlexSummary(); renderPlexUsers(); renderPlexDetail(); plexMessage();
+      renderPlexSummary();
+      renderPlexUsers();
+      if (!listOnly) renderPlexDetail();
+      plexMessage();
+      if (activeProduct === "plexpoint" && els.settingsOverlay.open) {
+        if (els.settingsNav.classList.contains("hidden")) showSettingsSection("plexMembersSettings");
+        renderManagedPlexUsers();
+      }
+      return true;
     } catch (error) {
       if (!isCurrent()) return;
       if (error.status === 401 || error.status === 403) {
@@ -2322,11 +2824,30 @@
           sessionStorage.removeItem(PLEX_MANAGER_SESSION_KEY);
         }
         plexManager.users = []; plexManager.detail = null; plexManager.loaded = false;
+        plexImport.users = [];
+        renderPlexImportUsers();
+        els.plexManagedUsers.replaceChildren();
+        plexSettingsMessage(els.plexImportStatus);
+        plexSettingsMessage(els.plexManageStatus);
+        plexSettingsMessage(els.settingsPlexStatus, error.status === 403
+          ? error.message : "Sign in to manage members and import users from Overseerr.", error.status === 403);
+        els.settingsPlexLogin.classList.remove("hidden");
         els.plexSigninPanel.classList.remove("hidden");
         els.plexLiveContent.classList.add("hidden");
         plexMessage(error.status === 403 ? error.message : "", error.status === 403);
       }
-      else plexMessage(error.message || "Could not load PlexPoint payments.", true);
+      else {
+        plexMessage(error.message || "Could not load PlexPoint payments.", true);
+        if (!plexManager.loaded) {
+          plexSettingsMessage(els.settingsPlexStatus, "Could not load members. Check your connection and try again.", true);
+          els.settingsPlexRetry.classList.remove("hidden");
+        }
+      }
+      if (activeProduct === "plexpoint" && els.settingsOverlay.open) {
+        if (!plexManager.loaded) showSettingsSection("plexAccountSettings");
+        else plexSettingsMessage(els.plexManageStatus, error.message || "Could not load members.", true);
+      }
+      return false;
     }
   }
 
@@ -2353,8 +2874,26 @@
     } catch (error) { plexMessage(error.message, true); }
   }
 
-  async function submitPlexPlan(event) {
-    event.preventDefault(); if (!plexManager.detail) return;
+  // Ignore additional taps or member switches while a billing change is pending.
+  async function saveMemberChange(event, handler) {
+    event.preventDefault();
+    const grid = els.plexDetail.parentElement;
+    if (grid.inert || !plexManager.detail) return;
+    grid.inert = true;
+    grid.setAttribute("aria-busy", "true");
+    try {
+      await handler(event);
+    } finally {
+      if (els.plexpointNotice.textContent) {
+        if (els.plexpointNotice.classList.contains("error")) els.plexpointNotice.scrollIntoView({block: "center"});
+        else showToast(els.plexpointNotice.textContent);
+      }
+      grid.inert = false;
+      grid.removeAttribute("aria-busy");
+    }
+  }
+
+  async function submitPlexPlan() {
     plexMessage("Saving membership…");
     try {
       plexManager.detail = await plexRequest("billing", { action: "save_plan", userId: plexManager.detail.account.id, tierId: els.plexTier.value, accessStatus: els.plexAccess.value, startsOn: els.plexStartsOn.value, nextDueOn: els.plexNextDueOn.value });
@@ -2362,13 +2901,12 @@
     } catch (error) { plexMessage(error.message, true); }
   }
 
-  async function submitPlexPayment(event) {
-    event.preventDefault(); if (!plexManager.detail) return;
+  async function submitPlexPayment() {
     plexMessage("Recording payment…");
     try {
       const editing = plexManager.editingPaymentId;
       plexManager.detail = await plexRequest("billing", editing ? { action: "update_payment", userId: plexManager.detail.account.id, paymentId: editing, amountMinor: Math.round(Number(els.plexAmount.value) * 100), method: els.plexMethod.value, receivedOn: els.plexReceivedOn.value, reference: els.plexReference.value.trim() } : { action: "record_payment", userId: plexManager.detail.account.id, amountMinor: Math.round(Number(els.plexAmount.value) * 100), coverageMonths: Number(els.plexMonths.value), method: els.plexMethod.value, receivedOn: els.plexReceivedOn.value, reference: els.plexReference.value.trim() });
-      plexManager.editingPaymentId = null; els.plexPaymentForm.reset(); updatePlexMethodPicker(); els.plexReceivedOn.value = plexToday();
+      resetPlexPaymentEditor();
       await loadPlexManager(); renderPlexDetail(); plexMessage(editing ? "Payment updated." : "Payment recorded.");
     } catch (error) { plexMessage(error.message, true); }
   }
@@ -2378,6 +2916,7 @@
     els.plexPaymentForm.reset();
     els.plexReceivedOn.value = plexToday();
     updatePlexMethodPicker();
+    els.plexMonthsLabel.classList.remove("hidden");
     els.plexPaymentFormTitle.textContent = "Record payment";
     els.plexPaymentSubmitText.textContent = "Record payment";
     els.plexCancelPaymentEdit.classList.add("hidden");
@@ -2395,14 +2934,18 @@
       els.plexReceivedOn.value = plexDateInput(payment.receivedAt);
       els.plexReference.value = payment.reference || "";
       updatePlexMethodPicker();
+      showMemberView("plexPaymentForm");
+      els.plexMonthsLabel.classList.add("hidden");
       els.plexPaymentFormTitle.textContent = "Edit payment";
       els.plexPaymentSubmitText.textContent = "Save changes";
       els.plexCancelPaymentEdit.classList.remove("hidden");
-      els.plexPaymentForm.scrollIntoView({ behavior: "smooth", block: "start" });
+      els.plexAmount.focus();
       refreshIcons();
       return;
     }
-    if (!window.confirm("Remove this payment? This will void it and recalculate the customer's balance.")) return;
+    const member = plexManager.detail.account;
+    if (!await askAction("Void payment?", `This voids ${plexMoney(payment.amountMinor, payment.currency)} and recalculates the balance for ${member.displayName}.`, "Void payment")) return;
+    if (plexManager.detail?.account !== member) return;
     plexMessage("Removing payment…");
     try {
       plexManager.detail = await plexRequest("billing", { action: "void_payment", userId: plexManager.detail.account.id, paymentId: payment.id });
@@ -2424,7 +2967,7 @@
     }
 
     els.accountName.textContent = "Not signed in";
-    els.accountEmail.textContent = "Sign in to keep your data synced.";
+    els.accountEmail.textContent = "Your data is saved on this device.";
     els.accountAvatar.innerHTML = '<i data-lucide="user"></i>';
   }
 
@@ -2432,19 +2975,25 @@
     const button = event.target.closest("button[data-action]");
     if (!button) return;
     if (button.dataset.action === "edit-entry") editEntry(button.dataset.id);
-    if (button.dataset.action === "delete-entry") deleteEntry(button.dataset.id);
   }
 
   function handleCompanyAction(event) {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
-    if (button.dataset.action === "remove-company") removeCompany(button.dataset.company);
+    if (button.dataset.action === "remove-company") {
+      const index = [...els.companiesList.querySelectorAll("button")].indexOf(button);
+      removeCompany(button.dataset.company);
+      const buttons = els.companiesList.querySelectorAll("button:enabled");
+      (buttons[index] || buttons[index - 1] || els.newCompanyName).focus();
+    }
   }
 
   function handleCompanyChange(event) {
     const select = event.target.closest('select[data-action="set-company-color"]');
     if (!select) return;
+    const index = [...els.companiesList.querySelectorAll("select")].indexOf(select);
     setCompanyColor(select.dataset.company, select.value);
+    els.companiesList.querySelectorAll("select")[index]?.focus({ preventScroll: true });
   }
 
   function handleCalendarAction(event) {
@@ -2488,12 +3037,14 @@
     showToast(`Invoice ${invoice.number} marked ${paid ? "paid" : "unpaid"}.`);
   }
 
-  function returnInvoiceToLog(invoice) {
-    const paidWarning = invoiceIsPaid(invoice) ? " It is marked paid right now." : "";
-    const confirmed = window.confirm(
-      `Return invoice ${invoice.number} to the current log?${paidWarning} This removes it from invoice history and puts the hours back.`
+  async function returnInvoiceToLog(invoice) {
+    const paidWarning = invoiceIsPaid(invoice) ? "This invoice is marked paid. " : "";
+    const confirmed = await askAction(
+      `Return invoice ${invoice.number} to the log?`,
+      `${paidWarning}This removes it from invoice history and restores its entries to your work log.`,
+      "Return to log", { danger: false }
     );
-    if (!confirmed) return;
+    if (!confirmed || !state.invoices.includes(invoice)) return;
 
     const restoredEntries = sortedEntries(invoice.entries).map((entry) => ({
       ...entry,
@@ -2502,6 +3053,7 @@
       restoredAt: new Date().toISOString(),
     }));
 
+    selectWorkView("log");
     state.entries = [...state.entries, ...restoredEntries];
     state.invoices = state.invoices.filter((item) => item.id !== invoice.id);
 
@@ -2927,6 +3479,10 @@
     googleRenderTimer = window.setTimeout(renderGoogleSignIn, 80);
   }
 
+  function googleButtonWidth() {
+    return Math.max(200, Math.min(320, els.googleAccountSection.clientWidth || window.innerWidth - 56));
+  }
+
   function renderGoogleSignIn() {
     const clientId = state.settings.googleClientId.trim();
     if (!clientId) {
@@ -2941,7 +3497,9 @@
     }
 
     if (!window.google?.accounts?.id) {
-      els.googleStatus.textContent = "Google sign-in is loading.";
+      els.googleStatus.textContent = document.readyState === "complete"
+        ? "Google sign-in is unavailable. Check your connection and reload Simply Pay."
+        : "Google sign-in is loading…";
       return;
     }
 
@@ -2957,7 +3515,9 @@
       return;
     }
 
-    if (lastRenderedGoogleClientId === clientId && els.googleButton.children.length) {
+    const width = googleButtonWidth();
+    const refitting = lastRenderedGoogleClientId === clientId && els.googleButton.childElementCount > 0;
+    if (refitting && lastGoogleButtonWidth === width) {
       updateGoogleStatus();
       refreshGoogleDataOnArrival();
       return;
@@ -2965,22 +3525,25 @@
 
     try {
       els.googleButton.innerHTML = "";
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: handleGoogleCredential,
-        auto_select: true,
-      });
+      if (!refitting) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleGoogleCredential,
+          auto_select: true,
+        });
+      }
       window.google.accounts.id.renderButton(els.googleButton, {
         theme: "outline",
         size: "large",
         type: "standard",
-        shape: "rectangular",
+        shape: "pill",
         text: "signin_with",
-        width: 320,
+        width,
       });
       lastRenderedGoogleClientId = clientId;
+      lastGoogleButtonWidth = width;
       updateGoogleStatus();
-      if (state.account && accountSyncReady === false) window.google.accounts.id.prompt();
+      if (!refitting && state.account && accountSyncReady === false) window.google.accounts.id.prompt();
     } catch (error) {
       lastRenderedGoogleClientId = "";
       els.googleStatus.textContent = "Google sign-in could not start with that Client ID.";
@@ -3004,6 +3567,10 @@
       return;
     }
 
+    if (dotsSyncPaused) {
+      els.googleStatus.textContent = "Sync paused. Choose Sync now to review the debt conflict.";
+      return;
+    }
     if (state.account && accountSyncReady) {
       els.googleStatus.textContent = lastGoogleSyncAt
         ? `Automatic Google account sync is on. Last saved ${formatSyncTime(lastGoogleSyncAt)}.`
@@ -3061,6 +3628,7 @@
       const pulled = await pullAccountSave();
       const synced = pulled === null ? await syncAccountSave() : pulled;
       render();
+      if (activeProduct === "money-owed") updateDotsStatus();
       showToast(synced ? "Signed in. Automatic sync is on." : "Google signed in, but automatic sync could not start.");
     } catch (error) {
       showToast("Google sign-in could not be completed.");
@@ -3130,7 +3698,7 @@
   }
 
   async function syncAccountSave(forceCredential = false) {
-    if (!state.account || applyingCloudState) return false;
+    if (!state.account || applyingCloudState || dotsSyncPaused) return false;
     if (accountSyncing) {
       accountSyncPending = true;
       return false;
@@ -3167,6 +3735,12 @@
 
       const data = await response.json();
       const remoteState = normalizeRemoteState(data.state || {});
+      if (remoteState.agentRevision && remoteState.agentRevision !== state.agentRevision &&
+          Date.parse(state.updatedAt) >= Date.parse(remoteState.updatedAt)) {
+        if (!await resolveDotsConflict(remoteState)) return false;
+        accountSyncPending = true;
+        return false;
+      }
       if (shouldUseRemoteState(remoteState)) applyRemoteState(remoteState);
       accountSyncReady = true;
       lastGoogleSyncAt = new Date().toISOString();
@@ -3356,6 +3930,7 @@
         invoices: state.invoices,
         plexPayments: state.plexPayments,
         moneyOwed: state.moneyOwed,
+        agentRevision: state.agentRevision,
         invoiceDraft: state.invoiceDraft,
         settings: state.settings,
         account: state.account,
@@ -3446,12 +4021,115 @@
     return JSON.parse(json);
   }
 
+  async function resolveDotsConflict(remote) {
+    const account = state.account?.sub;
+    const dialog = owedUI("dotsConflict");
+    dotsSyncPaused = true;
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+    if (account !== state.account?.sub) return false;
+    if (dialog.returnValue === "cloud") {
+      owedUI("owedEditor").close();
+      owedUI("moneyOwedDetail").close();
+      state.moneyOwed = remote.moneyOwed;
+      state.settings.moneyOwedCurrency = remote.settings.moneyOwedCurrency;
+      els.moneyOwedCurrency.value = state.settings.moneyOwedCurrency;
+      renderMoneyOwed();
+    } else if (dialog.returnValue !== "device") {
+      updateGoogleStatus("Sync paused. Choose Sync now to review the debt conflict.");
+      return false;
+    }
+    state.agentRevision = remote.agentRevision;
+    dotsSyncPaused = false;
+    saveState({ queueSync: false });
+    return true;
+  }
+
+  async function dotsApi(action) {
+    const response = await fetch("/api/agent", {
+      method: action ? "POST" : "GET",
+      credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Simply-Pay": "dots" },
+      body: action ? JSON.stringify({ action, sub: state.account?.sub, request: dotsRequest }) : undefined
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Connection failed.");
+    return result;
+  }
+
+  async function updateDotsStatus() {
+    const status = owedUI("dotsStatus");
+    const account = state.account;
+    owedUI("dotsConsent").classList.toggle("hidden", !dotsRequest);
+    owedUI("dotsDisconnect").classList.add("hidden");
+    owedUI("dotsAllow").disabled = !account || dotsBusy;
+    if (!account) {
+      status.textContent = "Sign in with Google above to connect your synced debts.";
+      return;
+    }
+    if (dotsRequest) {
+      status.textContent = "Request for " + (account.email || account.name || "your Google account");
+      return;
+    }
+    status.textContent = "Checking connection…";
+    try {
+      const info = await dotsApi();
+      if (state.account !== account || dotsBusy) return;
+      owedUI("dotsDisconnect").classList.toggle("hidden", !info.connected);
+      status.textContent = info.connected
+        ? "Connected to Debt Tracker." + (info.last_used ? " Last used " + new Date(info.last_used).toLocaleString() + "." : "")
+        : "Disconnected. Start a connection from the Simply Pay plugin in ChatGPT.";
+    } catch {
+      status.textContent = "Couldn’t check the connection. Check Google sync and reopen Settings.";
+    }
+  }
+
+  async function manageDots(action) {
+    if (dotsBusy) return;
+    if (action === "disconnect") {
+      const account = state.account?.sub;
+      if (!await askAction("Disconnect ChatGPT?", "ChatGPT and your Dot will lose access to Debt Tracker. Your saved records will stay in Simply Pay.", "Disconnect")) return;
+      if (!account || state.account?.sub !== account) return;
+    }
+    if (action === "deny" && !state.account) {
+      dotsRequest = null;
+      await updateDotsStatus();
+      return;
+    }
+    dotsBusy = true;
+    const status = owedUI("dotsStatus");
+    const buttons = owedUI("dotsSettings").querySelectorAll("button");
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      if (action === "allow" && !await syncAccountSave()) {
+        status.textContent = "Finish syncing this account, then try again.";
+        return;
+      }
+      const result = await dotsApi(action);
+      if (result.redirect) {
+        const url = new URL(result.redirect);
+        if (url.origin !== "https://chatgpt.com") throw new Error();
+        window.location.assign(url.href);
+      } else {
+        owedUI("dotsDisconnect").classList.add("hidden");
+        status.textContent = "Disconnected. ChatGPT no longer has access.";
+      }
+    } catch {
+      status.textContent = "Couldn’t finish. Check Google sync and restart the connection from ChatGPT.";
+    } finally {
+      dotsBusy = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
   async function signOutGoogle() {
     if (window.google?.accounts?.id) {
       window.google.accounts.id.disableAutoSelect();
     }
     await fetch("/api/sync", { method: "DELETE", credentials: "same-origin" }).catch(() => {});
     state.account = null;
+    dotsSyncPaused = false;
     googleIdCredential = "";
     googleAccessToken = "";
     googleDriveFileId = "";
@@ -3459,11 +4137,15 @@
     lastGoogleSyncAt = "";
     saveState({ touch: false, queueSync: false });
     render();
+    updateDotsStatus();
     showToast("Signed out.");
   }
 
   async function forceGoogleSync() {
+    if (owedUI("dotsConflict").open) return;
+    dotsSyncPaused = false;
     const accountSynced = await syncAccountSave();
+    if (dotsSyncPaused) return;
     const driveSynced = await connectGoogleDriveSync(true);
     if (driveSynced) await syncAccountSave();
     showToast(accountSynced || driveSynced ? "Sync complete." : "Sign in with Google to sync this device.");
@@ -3475,55 +4157,102 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0f1514" : "#16756b");
   }
 
-  function openSettings() {
-    const isPlexPoint = activeProduct === "plexpoint";
-    const isWorkBilling = activeProduct === "simply-pay";
-    const isDebtTracker = activeProduct === "money-owed";
-    els.settingsForm.classList.toggle("hidden", isPlexPoint);
-    els.googleAccountSection.classList.toggle("hidden", !(isWorkBilling || isDebtTracker));
-    document.querySelectorAll(".work-billing-settings").forEach((section) => section.classList.toggle("hidden", !isWorkBilling));
-    document.querySelectorAll(".debt-tracker-settings").forEach((section) => section.classList.toggle("hidden", !isDebtTracker));
-    els.plexpointSettings.classList.toggle("hidden", !isPlexPoint);
-    els.plexpointSettings.setAttribute("aria-hidden", String(!isPlexPoint));
-    els.settingsEyebrow.textContent = isPlexPoint ? "PlexPoint" : isDebtTracker ? "Debt Tracker" : "Shift Logger";
-    els.settingsTitle.textContent = "Settings";
-    els.settingsOverlay.classList.remove("hidden");
-    els.settingsOverlay.setAttribute("aria-hidden", "false");
-    document.body.classList.add("settings-open");
-    if (isWorkBilling || isDebtTracker) renderGoogleSignIn();
-    if (isPlexPoint) {
-      renderManagedPlexUsers();
-      void (async () => { await loadPlexDemoStatus(); await loadManagedPlexUsers(); })();
+  function showSettingsSection(sectionId) {
+    const isDebt = activeProduct === "money-owed";
+    const isPlex = activeProduct === "plexpoint";
+    const needsPlexLogin = isPlex && !plexManager.loaded;
+    const page = needsPlexLogin ? "plexAccountSettings" : sectionId;
+    els.settingsNav.classList.toggle("hidden", isDebt || needsPlexLogin);
+    els.plexpointSettings.classList.toggle("hidden", !isPlex);
+    els.settingsForm.classList.toggle("hidden", isPlex);
+    const container = isPlex ? els.plexpointSettings : els.settingsForm;
+    for (const button of els.settingsNav.querySelectorAll("button")) {
+      const id = button.getAttribute("aria-controls");
+      button.classList.toggle("hidden", !container.querySelector("#" + id));
+      button.setAttribute("aria-pressed", String(id === page));
     }
+    for (const section of container.querySelectorAll(".settings-section")) {
+      const visible = isDebt ? ["googleAccountSection", "dotsSettings", "debtCurrencySettings"].includes(section.id) : section.id === page;
+      section.classList.toggle("hidden", !visible);
+    }
+    els.settingsContent.scrollTop = 0;
+    els.settingsOverlay.scrollTop = 0;
+    els.settingsToast.classList.add("hidden");
+    if (isDebt || page === "googleAccountSection") renderGoogleSignIn();
+    if (isDebt) updateDotsStatus();
+    if (page === "plexDemoSettings") void loadPlexDemoStatus();
+  }
+
+  function openSettings() {
+    els.settingsEyebrow.textContent = els.productTitle.textContent;
+    els.plexManagedSearch.value = "";
+    els.settingsOverlay.showModal();
+    showSettingsSection(activeProduct === "plexpoint" ? "plexMembersSettings" : "rateSettings");
+    if (activeProduct === "plexpoint" && plexManager.loaded) renderManagedPlexUsers();
     refreshIcons();
   }
 
   function closeSettings() {
-    els.settingsOverlay.classList.add("hidden");
-    els.settingsOverlay.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("settings-open");
+    els.settingsOverlay.close();
+  }
+
+  // Keep destructive actions explicit, with Cancel focused and Escape safe by default.
+  async function askAction(title, message, action, { value, danger = true } = {}) {
+    const dialog = els.actionDialog;
+    if (actionPending) return null;
+    dialog.returnValue = "";
+    els.actionTitle.textContent = title;
+    els.actionMessage.textContent = message;
+    els.actionAccept.textContent = action;
+    els.actionAccept.classList.toggle("destructive", danger);
+    els.actionField.classList.toggle("hidden", value === undefined);
+    els.actionValue.disabled = value === undefined;
+    els.actionValue.value = value ?? "";
+    els.actionValue.setCustomValidity("");
+    dialog.showModal();
+    actionPending = true;
+    if (value !== undefined) {
+      els.actionValue.focus();
+      els.actionValue.select();
+    }
+    await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+    actionPending = false;
+    if (dialog.returnValue !== "accept") return null;
+    return value === undefined ? true : els.actionValue.value.trim();
   }
 
   function toggleProductMenu() {
-    const willOpen = els.productMenu.classList.contains("hidden");
-    els.productMenu.classList.toggle("hidden", !willOpen);
-    els.productSwitcher.setAttribute("aria-expanded", String(willOpen));
+    if (!els.productMenu.classList.contains("hidden")) return closeProductMenu();
+    els.productMenu.classList.remove("hidden");
+    els.productSwitcher.setAttribute("aria-expanded", "true");
+    els.productMenu.querySelector(".active").focus({ preventScroll: true });
   }
 
   function closeProductMenu() {
+    if (els.productMenu.contains(document.activeElement)) els.productSwitcher.focus({ preventScroll: true });
     els.productMenu.classList.add("hidden");
     els.productSwitcher.setAttribute("aria-expanded", "false");
+  }
+
+  function moveMenuFocus(event, items) {
+    if (!items.length) return;
+    const index = [...items].indexOf(document.activeElement);
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 };
+    if (!Object.hasOwn(next, event.key)) return;
+    event.preventDefault();
+    items[(next[event.key] + items.length) % items.length].focus();
   }
 
   function selectProduct(product) {
     const isPlexPoint = product === "plexpoint";
     const isMoneyOwed = product === "money-owed";
+    if (product !== activeProduct) els.toast.classList.add("hidden");
     activeProduct = product;
     localStorage.setItem(PRODUCT_MODE_KEY, activeProduct);
     els.productTitle.textContent = isPlexPoint ? "PlexPoint" : isMoneyOwed ? "Debt Tracker" : "Shift Logger";
-    els.productEyebrow.textContent = isPlexPoint ? "Plex Billing" : isMoneyOwed ? "Personal tracker" : "Work Billing";
+    els.productEyebrow.textContent = "Simply Pay";
     els.brandMark.src = isPlexPoint ? "icons/plexpoint-pay-logo.png?v=2" : isMoneyOwed ? "icons/money-owed-logo.png?v=2" : "icons/work-billing-logo.png?v=2";
-    els.brandMark.alt = isPlexPoint ? "PlexPoint" : isMoneyOwed ? "Debt Tracker" : "";
+    els.brandMark.alt = "";
     els.brandMark.classList.toggle("is-plexpoint", isPlexPoint);
     els.brandMark.classList.toggle("is-money-owed", isMoneyOwed);
     document.title = "Simply Pay";
@@ -3532,7 +4261,11 @@
     els.plexpointContent.classList.toggle("hidden", !isPlexPoint);
     els.moneyOwedContent.classList.toggle("hidden", !isMoneyOwed);
     if (isPlexPoint && !plexManager.loaded) loadPlexManager();
-    if (isMoneyOwed) { els.owedPaymentDate.value = todayIso(); renderMoneyOwed(); }
+    document.body.dataset.product = product;
+    if (isMoneyOwed) {
+      if (showSettled) setOwedView(false);
+      renderMoneyOwed();
+    }
     if (product === "simply-pay") {
       scheduleGoogleSignIn();
     }
@@ -3541,23 +4274,31 @@
     els.productMenu.querySelectorAll("[data-product]").forEach((item) => {
       const selected = item.dataset.product === product;
       item.classList.toggle("active", selected);
-      item.toggleAttribute("aria-current", selected);
+      if (selected) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
     });
     closeProductMenu();
   }
 
   function showToast(message) {
     window.clearTimeout(toastTimer);
-    els.toast.textContent = message;
-    els.toast.classList.remove("hidden");
-    toastTimer = window.setTimeout(() => {
-      els.toast.classList.add("hidden");
-    }, 2400);
+    const toast = els.settingsOverlay.open ? els.settingsToast : els.toast;
+    els.toast.classList.add("hidden");
+    els.settingsToast.classList.add("hidden");
+    toast.textContent = message;
+    toast.classList.remove("hidden");
+    toastTimer = window.setTimeout(() => toast.classList.add("hidden"), 2400);
   }
 
   function refreshIcons() {
-    if (window.lucide) {
-      window.lucide.createIcons();
+    for (const icon of document.querySelectorAll("i[data-lucide]")) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const use = document.createElementNS(svg.namespaceURI, "use");
+      svg.setAttribute("class", "control-icon " + icon.className);
+      svg.setAttribute("aria-hidden", "true");
+      use.setAttribute("href", "icons/controls.svg?v=1#" + icon.dataset.lucide);
+      svg.append(use);
+      icon.replaceWith(svg);
     }
   }
 
@@ -3585,7 +4326,21 @@
   function bindEvents() {
     els.entryForm.addEventListener("submit", submitEntry);
     els.chargeType.addEventListener("change", updateChargeTypeControls);
-    els.cancelEdit.addEventListener("click", resetEntryForm);
+    document.querySelectorAll("[data-work-view]").forEach(button =>
+      button.addEventListener("click", () => selectWorkView(button.dataset.workView)));
+    els.newShift.addEventListener("click", () => startShift());
+    els.logSelectedDate.addEventListener("click", () => startShift(selectedCalendarDate));
+    els.editRate.addEventListener("click", openRateSettings);
+    els.invoiceRate.addEventListener("click", openRateSettings);
+    els.cancelEdit.addEventListener("click", () => els.shiftDialog.close());
+    els.deleteShift.addEventListener("click", () => deleteEntry(els.entryId.value));
+    els.invoiceFilter.addEventListener("change", () => { renderHistory(); refreshIcons(); });
+    els.newInvoice.addEventListener("click", () => {
+      renderSummary();
+      els.invoiceDialog.showModal();
+      els.invoiceCompany.focus();
+    });
+    els.cancelInvoice.addEventListener("click", () => els.invoiceDialog.close());
     els.logList.addEventListener("click", handleLogAction);
     els.historyList.addEventListener("click", handleHistoryAction);
     els.clearLog.addEventListener("click", clearLog);
@@ -3593,18 +4348,20 @@
     els.calendarPrev.addEventListener("click", () => showCalendarMonth(-1));
     els.calendarNext.addEventListener("click", () => showCalendarMonth(1));
     els.calendarToday.addEventListener("click", showCurrentCalendarMonth);
-    els.createInvoice.addEventListener("click", createInvoice);
+    els.invoiceForm.addEventListener("submit", event => {
+      event.preventDefault();
+      createInvoice();
+    });
     els.invoiceForm.addEventListener("input", syncInvoiceDraftFromForm);
     els.invoiceForm.addEventListener("change", syncInvoiceDraftFromForm);
     els.settingsForm.addEventListener("submit", (event) => event.preventDefault());
-    els.settingsForm.addEventListener("input", (event) => {
-      if (event.target === els.newCompanyName || els.companiesList.contains(event.target)) return;
-      syncSettingsFromForm();
+    els.darkMode.addEventListener("change", () => {
+      state.settings.darkMode = els.darkMode.checked;
+      applyTheme();
+      saveState();
     });
-    els.settingsForm.addEventListener("change", (event) => {
-      if (event.target === els.newCompanyName || els.companiesList.contains(event.target)) return;
-      syncSettingsFromForm();
-    });
+    els.settingsForm.addEventListener("input", syncSettingsFromForm);
+    els.settingsForm.addEventListener("change", syncSettingsFromForm);
     els.addCompany.addEventListener("click", addCompany);
     els.newCompanyName.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
@@ -3621,7 +4378,31 @@
     });
     els.plexUserRows.addEventListener("click", handlePlexMemberClick);
     plexUI("plexMemberCards").addEventListener("click", handlePlexMemberClick);
-    document.querySelector(".plex-billing-summary").open = !matchMedia("(max-width: 800px)").matches;
+    els.memberFilter.addEventListener("change", renderPlexUsers);
+    els.closeMember.addEventListener("click", closeMember);
+    els.refreshMembers.addEventListener("click", async () => {
+      els.refreshMembers.disabled = true;
+      try {
+        await loadPlexManager({ listOnly: true });
+      } finally {
+        els.refreshMembers.disabled = false;
+      }
+    });
+    els.resetMembers.addEventListener("click", () => {
+      els.plexSearch.value = "";
+      els.memberFilter.value = "all";
+      renderPlexUsers();
+      els.plexSearch.focus();
+    });
+    document.querySelectorAll("[data-plex-filter]").forEach(button => button.addEventListener("click", () => {
+      const value = button.dataset.plexFilter;
+      els.memberFilter.value = els.memberFilter.value === value ? "all" : value;
+      els.plexSearch.value = "";
+      renderPlexUsers();
+      document.querySelector(".members-toolbar").scrollIntoView({ block: "nearest" });
+    }));
+    document.querySelectorAll("[data-member-view]").forEach(button =>
+      button.addEventListener("click", () => showMemberView(button.dataset.memberView)));
     els.plexStartsOn.addEventListener("change", () => {
       if (!plexManager.detail?.billing?.subscription && els.plexStartsOn.value)
         els.plexNextDueOn.value = plexDateInput(plexAddMonths(els.plexStartsOn.value));
@@ -3641,11 +4422,10 @@
       if (!id) return;
       await selectPlexUser(id);
       if (plexManager.detail?.account.id !== id) return;
-      els.plexPaymentForm.scrollIntoView({block:"start"});
+      els.plexPaymentForm.scrollIntoView({block:"nearest"});
       els.plexAmount.focus({preventScroll:true});
     });
     els.plexTier.addEventListener("change", () => {
-      els.plexTierPicker.dataset.tier = els.plexTier.selectedOptions[0]?.dataset.tier || "none";
       renderPlexCustomPicker(els.plexTierPicker, els.plexTier);
       refreshIcons();
     });
@@ -3657,75 +4437,101 @@
       updatePlexMethodPicker();
       refreshIcons();
     });
-    document.addEventListener("click", (event) => {
+    els.plexDetail.addEventListener("keydown", handlePickerKeys);
+    document.addEventListener("click", event => {
+      const opened = document.querySelector(".plex-custom-picker.is-open");
       const trigger = event.target.closest(".plex-picker-trigger");
       const option = event.target.closest("[data-picker-value]");
-      if (option) {
-        const picker = option.closest(".plex-custom-picker");
-        const select = picker?.querySelector("select");
-        if (select) { select.value = option.dataset.pickerValue; select.dispatchEvent(new Event("change", { bubbles: true })); }
-        picker?.classList.remove("is-open");
-        picker?.querySelector(".plex-picker-trigger")?.setAttribute("aria-expanded", "false");
-        return;
+      if (option && opened?.contains(option)) {
+        const select = opened.querySelector("select");
+        closePlexPicker(opened, true);
+        select.value = option.dataset.pickerValue;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (trigger && !opened?.contains(trigger)) {
+        openPlexPicker(trigger.closest(".plex-custom-picker"));
+      } else {
+        closePlexPicker(opened);
       }
-      if (trigger) {
-        const picker = trigger.closest(".plex-custom-picker");
-        const opening = !picker.classList.contains("is-open");
-        document.querySelectorAll(".plex-custom-picker.is-open").forEach((openPicker) => {
-          if (openPicker !== picker) { openPicker.classList.remove("is-open"); openPicker.querySelector(".plex-picker-trigger")?.setAttribute("aria-expanded", "false"); }
-        });
-        picker.classList.toggle("is-open", opening);
-        trigger.setAttribute("aria-expanded", String(opening));
-        return;
-      }
-      document.querySelectorAll(".plex-custom-picker.is-open").forEach((picker) => { picker.classList.remove("is-open"); picker.querySelector(".plex-picker-trigger")?.setAttribute("aria-expanded", "false"); });
     });
-    els.plexPlanForm.addEventListener("submit", submitPlexPlan);
-    els.plexPaymentForm.addEventListener("submit", submitPlexPayment);
-    els.plexPaymentHistory.addEventListener("click", handlePlexPaymentAction);
-    els.moneyOwedForm.addEventListener("submit", addMoneyOwed);
-    els.moneyOwedList.addEventListener("click", (event) => { const id = event.target.closest("[data-owed-id]")?.dataset.owedId; if (id) { selectedOwedId = id; renderMoneyOwed(); } });
-    els.owedCreatedDateForm.addEventListener("submit", updateOwedCreatedDate);
-    els.owedAddToTabForm.addEventListener("submit", addToOwedTab);
-    els.owedItemBreakdown.addEventListener("click", handleOwedItemAction);
-    els.cancelOwedItemEdit.addEventListener("click", cancelOwedItemEdit);
-    els.moneyPaymentForm.addEventListener("submit", recordOwedPayment);
-    els.owedPaymentHistory.addEventListener("click", handleOwedPaymentAction);
-    els.cancelOwedPaymentEdit.addEventListener("click", cancelOwedPaymentEdit);
-    els.deleteOwedDebt.addEventListener("click", removeMoneyOwed);
+    els.plexPlanForm.addEventListener("submit", event => saveMemberChange(event, submitPlexPlan));
+    els.plexPaymentForm.addEventListener("submit", event => saveMemberChange(event, submitPlexPayment));
+    els.plexPaymentHistory.addEventListener("click", event => {
+      if (event.target.closest('[data-plex-payment-action="remove"]')) saveMemberChange(event, handlePlexPaymentAction);
+      else handlePlexPaymentAction(event);
+    });
+    bindOwedEvents();
     els.plexCancelPaymentEdit.addEventListener("click", resetPlexPaymentEditor);
     els.plexImportLoad.addEventListener("click", () => void loadPlexImportUsers());
     els.plexImportSave.addEventListener("click", () => void importPlexUsers());
     els.plexImportAll.addEventListener("change", (event) => {
       els.plexImportList.querySelectorAll("input[data-plex-import-user]").forEach((input) => { input.checked = event.target.checked; });
+      updatePlexSelection();
+    });
+    els.plexImportList.addEventListener("change", updatePlexSelection);
+    els.plexManagedSearch.addEventListener("input", () => {
+      plexSettingsMessage(els.plexManageStatus);
+      renderManagedPlexUsers();
     });
     els.plexUsersLoad.addEventListener("click", () => void loadManagedPlexUsers());
     els.plexDemoUsers.addEventListener("click", () => void createPlexDemoUsers());
     els.plexDemoToggle.addEventListener("change", () => void setPlexDemoUsersEnabled());
     els.plexManagedUsers.addEventListener("click", (event) => void managePlexUser(event));
     els.productSwitcher.addEventListener("click", toggleProductMenu);
+    els.productSwitcher.addEventListener("keydown", event => {
+      if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      if (els.productMenu.classList.contains("hidden")) toggleProductMenu();
+      const buttons = els.productMenu.querySelectorAll("button");
+      buttons[event.key === "ArrowUp" ? buttons.length - 1 : 0].focus();
+    });
+    els.productMenu.addEventListener("keydown", event => {
+      if (event.key === "Tab") closeProductMenu();
+      else moveMenuFocus(event, els.productMenu.querySelectorAll("button"));
+    });
     els.productMenu.addEventListener("click", (event) => {
-      const product = event.target.closest("[data-product]")?.dataset.product;
+      const product = event.target.closest("button[data-product]")?.dataset.product;
       if (product) selectProduct(product);
     });
     els.openSettings.addEventListener("click", openSettings);
     els.closeSettings.addEventListener("click", closeSettings);
     els.settingsDone.addEventListener("click", closeSettings);
-    els.plexpointSettingsDone.addEventListener("click", closeSettings);
+    els.settingsNav.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      if (button && button.getAttribute("aria-pressed") !== "true") showSettingsSection(button.getAttribute("aria-controls"));
+    });
+    els.settingsPlexLogin.addEventListener("click", () => {
+      closeSettings();
+      startPlexSignin();
+    });
+    els.settingsPlexRetry.addEventListener("click", () => void loadPlexManager());
+    els.actionDialog.querySelector('button[value="cancel"]').addEventListener("click", () => els.actionDialog.close("cancel"));
+    els.actionValue.addEventListener("input", () => {
+      els.actionValue.setCustomValidity(els.actionValue.value.trim() ? "" : "Enter a member name.");
+    });
     els.settingsOverlay.addEventListener("click", (event) => {
-      if (event.target === els.settingsOverlay) closeSettings();
+      if (event.target !== els.settingsOverlay) return;
+      const box = els.settingsOverlay.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeSettings();
     });
     document.addEventListener("click", (event) => {
       if (!els.productMenu.classList.contains("hidden") && !event.target.closest(".product-switcher")) closeProductMenu();
     });
     els.signOutGoogle.addEventListener("click", signOutGoogle);
     els.syncNowGoogle.addEventListener("click", () => void forceGoogleSync());
+    owedUI("dotsAllow").addEventListener("click", () => manageDots("allow"));
+    owedUI("dotsDeny").addEventListener("click", () => manageDots("deny"));
+    owedUI("dotsDisconnect").addEventListener("click", () => manageDots("disconnect"));
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
-      if (!els.settingsOverlay.classList.contains("hidden")) closeSettings();
       closeProductMenu();
     });
     window.addEventListener("load", scheduleGoogleSignIn);
+    // The Google iframe uses a fixed width. Refit it when the open panel changes size.
+    new ResizeObserver(() => {
+      if (els.googleAccountSection.clientWidth && googleButtonWidth() !== lastGoogleButtonWidth) {
+        scheduleGoogleSignIn();
+      }
+    }).observe(els.googleAccountSection);
   }
 
   bindEvents();
@@ -3736,7 +4542,13 @@
   render();
   // Save the returned session before selecting PlexPoint starts its first request.
   const managerSession = new URLSearchParams(window.location.hash.slice(1)).get("manager_session");
-  if (managerSession && /^[a-f0-9]{64}$/.test(managerSession)) {
+  if (window.location.hash.startsWith("#connect-dots?")) {
+    dotsRequest = Object.fromEntries(new URLSearchParams(window.location.hash.split("?")[1]));
+    history.replaceState({}, "", window.location.pathname);
+    selectProduct("money-owed");
+    openSettings();
+    if (state.account) owedUI("dotsSettings").scrollIntoView({ block: "center" });
+  } else if (managerSession && /^[a-f0-9]{64}$/.test(managerSession)) {
     localStorage.setItem(PLEX_MANAGER_SESSION_KEY, managerSession);
     history.replaceState({}, "", `${window.location.pathname}${window.location.search}`);
     selectProduct("plexpoint");

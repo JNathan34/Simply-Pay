@@ -1,3 +1,5 @@
 .wrangler/
 /.codex-remote-attachments/
+/.codex-attachments/
+/plugin/
 node_modules/
