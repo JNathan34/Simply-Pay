@@ -127,6 +127,8 @@ test("all debt operations enforce versions, preserve other data, and reject dupl
   const split = await tool("record_payment", { personId, amount: 8.02, date: "2026-12-01" });
   assert.equal(split.balance, 6.99);
   const detail = await tool("get_person", { personId });
+  assert.ok(detail.payments.at(-1).transactionId);
+  assert.equal(detail.payments.at(-1).transactionId, detail.payments.at(-2).transactionId);
   assert.deepEqual(detail.payments.slice(-2).map(p => [p.itemId, p.amount, p.date]), [
     [detail.items[2].itemId, 5.01, "2026-12-01"], [detail.items[3].itemId, 3.01, "2026-12-01"]
   ]);

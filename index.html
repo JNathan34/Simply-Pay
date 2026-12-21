@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=85" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=85" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=86" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=86" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=42" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=43" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -514,6 +514,35 @@
             <button type="button" class="owed-button" id="openOwedForm"><i data-lucide="plus" aria-hidden="true"></i>Add expense</button>
           </header>
 
+          <div class="shortcuts">
+            <button type="button" id="openSplit">Split an expense</button>
+            <button type="button" id="openEvents">Group expenses</button>
+          </div>
+          <dialog id="splitSheet" class="work-dialog" aria-labelledby="splitTitle">
+            <header class="dialog-heading"><h2 id="splitTitle">Split an expense</h2><button type="button" data-dismiss class="close-work" aria-label="Close split">×</button></header>
+            <form id="splitForm" class="form-grid">
+              <label>Expense label<input id="splitLabel" maxlength="160" required placeholder="Bowling"></label>
+              <label>Total including your share<input id="splitTotal" required type="number" min="0.02" step="0.01" inputmode="decimal"></label>
+              <div>
+                <label>Find people, including settled<input type="search" id="splitFind"></label>
+                <div class="pick-list" id="splitPeople"></div>
+              </div>
+              <label>Additional names, separated by commas<input id="splitNames" autocomplete="off"></label>
+              <div class="review" id="splitPreview" role="status"></div>
+              <button class="primary-button" id="splitSave">Save split</button>
+            </form>
+          </dialog>
+          <dialog id="eventSheet" class="work-dialog" aria-labelledby="eventTitle">
+            <header class="dialog-heading"><h2 id="eventTitle">Group expenses</h2><button type="button" data-dismiss class="close-work" aria-label="Close group expenses">×</button></header>
+            <div class="form-grid">
+              <label>Expense<select id="eventChoice"></select></label>
+              <div id="eventPeople"></div>
+              <label id="draftBox" hidden>Private draft · nothing sent<textarea id="privateDraft" readonly rows="5"></textarea>
+                <button type="button" class="secondary-button" id="copyDraft">Copy draft</button><span class="copy-status" role="status"></span>
+              </label>
+            </div>
+          </dialog>
+
           <section class="owed-people" aria-label="People">
             <div class="owed-toolbar">
               <div class="owed-tabs" role="group" aria-label="Show people">
@@ -560,7 +589,14 @@
               <div id="owedItemBreakdown"></div>
               <details id="owedPaid"><summary>Paid items</summary><div id="owedPaidItems"></div></details>
             </section>
-            <details id="owedHistory"><summary>View history</summary><div id="owedPaymentHistory"></div></details>
+            <details id="owedHistory"><summary>View history</summary><div id="owedPaymentHistory"></div>
+              <div id="corrections"></div>
+              <div class="two-column">
+                <label>From<input type="date" id="statementFrom"></label>
+                <label>To<input type="date" id="statementTo"></label>
+              </div>
+              <button class="owed-link" type="button" id="copyStatement">Copy private statement</button><span class="copy-status" role="status"></span>
+              <textarea id="statementText" rows="6" readonly hidden aria-label="Private statement"></textarea></details>
             <button class="owed-link" type="button" id="deleteOwedDebt"><i data-lucide="trash-2" aria-hidden="true"></i>Delete record</button>
           </dialog>
 

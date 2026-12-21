@@ -316,3 +316,63 @@ test("row payment previews today and keeps allocation controls optional", async 
   await page.click("#owedPaymentSubmitText");
   assert.equal(await page.textContent("#owedTotal"), "£20.00");
 });
+
+test("equal splits reuse contacts, survive failed writes and cannot submit twice", async t => {
+  const page = await fixture(t, 360, [records[2]]);
+  await page.click("#openSplit");
+  await page.fill("#splitLabel", "Bowling");
+  await page.fill("#splitTotal", "120.03");
+  await page.check("#splitPeople input");
+  await page.fill("#splitNames", "Sám Taylor, A, B, C, D, E, F, f");
+  assert.equal((await page.textContent("#splitPreview")).match(/\+1p/g).length, 3);
+  await page.fill("#splitTotal", "120");
+  assert.match(await page.textContent("#splitPreview"), /8 shares · £105.00/);
+  for (const width of [360,390,430,768,1280]) {
+    await page.setViewportSize({width,height:400});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector("#splitSheet").scrollWidth <= document.querySelector("#splitSheet").clientWidth + 1));
+  }
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "hoursLogApp.v1") {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      return write.call(this, key, value);
+    };
+  });
+  await page.click("#splitSave");
+  assert(await page.isVisible("#splitSheet .save-warning"));
+  assert.equal((await saved(page)).length, 1);
+  await page.locator("#splitForm").evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
+  await page.reload();
+  const debts = await saved(page);
+  assert.equal(debts.length, 7);
+  assert.equal(debts[0].id, "sam");
+  assert(debts.every(d => d.items.at(-1).amount === 15));
+  assert.equal(await page.textContent("#owedTotal"), "£105.00");
+  await page.click("#openEvents");
+  await page.locator("#eventPeople button").first().click();
+  assert.match(await page.inputValue("#privateDraft"), /Sám Taylor.*Bowling.*£15.00/);
+});
+
+test("one receipt groups allocations after reload and preserves correction history", async t => {
+  const page = await fixture(t, 390, [{id:"a", person:"A", amount:25, items:[
+    {id:"b",amount:10,reason:"Trip"}, {id:"c",amount:15,reason:"Tickets"}]}]);
+  await page.click("[data-log-for]");
+  await page.fill("#owedPaymentAmount","20");
+  await page.locator("#moneyPaymentForm").evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
+  await page.reload();
+  await page.click(".money-owed-row");
+  await page.click("#owedHistory summary");
+  assert.match(await page.textContent(".receipt"), /£20.00 · 2 allocations/);
+  await page.locator('[data-owed-payment-action="edit"]').last().click();
+  await page.fill("#owedPaymentAmount","9");
+  await page.click("#owedPaymentSubmitText");
+  await page.reload();
+  await page.click(".money-owed-row");
+  await page.click("#owedHistory summary");
+  assert.match(await page.textContent("#corrections"), /£10.00.*£9.00/);
+  assert.equal(await page.textContent("#owedBalance"),"£6.00");
+});

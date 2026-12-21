@@ -2435,3 +2435,16 @@ dialog summary { cursor:pointer; min-height:44px; padding-block:12px; font-weigh
   .member-filters { gap:4px; }
   .member-filters button { flex:1; padding-inline:6px; }
 }
+
+.pick-list { max-height: min(32dvh,260px); overflow:auto; }
+.pick-list label:not([hidden]), .check-row { display:flex; gap:10px; min-height:46px; align-items:center; overflow-wrap:anywhere; }
+dialog .pick-list input[type=checkbox], dialog .check-row input[type=checkbox] { width:20px; height:20px; flex:none; accent-color:var(--teal); }
+dialog [hidden] { display:none !important; }
+.review, #corrections, .receipt, .save-warning {
+  padding:12px; border-radius:12px; background:var(--surface-strong); color:var(--ink);
+  font-size:.92rem; line-height:1.6; white-space:pre-line; overflow-wrap:anywhere; margin-block:6px;
+}
+.review .owed-link { display:flex; min-height:44px; }
+#corrections:empty { display:none; }
+.save-warning { border:2px solid var(--danger); }
+dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--surface); padding:10px; }

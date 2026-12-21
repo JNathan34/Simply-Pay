@@ -400,11 +400,13 @@
       amount: roundMoney(entry?.amount),
       reason: String(entry?.reason || "").trim().slice(0, 160),
       ...owedItemDateFields(entry),
+      ...(entry?.split?.id ? { split: entry.split } : {}),
     })).filter((entry) => entry.amount > 0);
     if (!person || !items.length || amount <= 0) return null;
     const payments = Array.isArray(source.payments) ? source.payments.map((payment) => ({
       id: String(payment?.id || uid()), amount: roundMoney(payment?.amount), date: String(payment?.date || "").slice(0, 10),
       itemId: String(payment?.itemId || ""),
+      ...(payment?.transactionId ? { transactionId: String(payment.transactionId) } : {}),
     })).filter((payment) => payment.amount > 0) : [];
     const remainingByItem = new Map(items.map((entry) => [entry.id, entry.amount]));
     payments.forEach((payment) => {
@@ -420,6 +422,7 @@
       createdDate: normalizeOwedCreatedDate(source.createdDate),
       items,
       payments,
+      paymentChanges: Array.isArray(source.paymentChanges) ? source.paymentChanges : [],
     };
   }
 
@@ -471,11 +474,32 @@
     };
   }
 
+  // Keep the last successfully written snapshot in memory for retryable form submissions.
+  let savedSnapshot = "";
   function saveState(options = {}) {
     const { touch = true, queueSync = true, syncDelay = 0 } = options;
     if (touch) state.updatedAt = new Date().toISOString();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const snapshot = JSON.stringify(state);
+    try {
+      localStorage.setItem(STORAGE_KEY, snapshot);
+      savedSnapshot = snapshot;
+    } catch {
+      if (touch && savedSnapshot) state = JSON.parse(savedSnapshot);
+      const host = document.activeElement?.closest("dialog[open]") || document.querySelector("dialog[open]") || document.body;
+      let warning = host.querySelector(".save-warning");
+      if (!warning) {
+        warning = document.createElement("div");
+        warning.className = "save-warning";
+        warning.setAttribute("role", "alert");
+        host.prepend(warning);
+      }
+      warning.textContent = "Not saved. Check browser storage, then try again.";
+      warning.scrollIntoView({ block: "nearest" });
+      return false;
+    }
+    document.querySelectorAll(".save-warning").forEach(node => node.remove());
     if (queueSync && !applyingCloudState) queueCloudSync(syncDelay);
+    return true;
   }
 
   function uid() {
@@ -1530,6 +1554,7 @@
   }
 
   function renderMoneyOwed() {
+    field("openEvents").hidden = !state.moneyOwed.some(debt => debt.items.some(item => item.split));
     const open = state.moneyOwed.filter(debt => owedBalance(debt) > 0);
     els.owedTotal.textContent = owedMoney(roundMoney(open.reduce((sum, debt) => sum + owedBalance(debt), 0)));
     els.owedPeople.textContent = open.length ? `From ${open.length} ${open.length === 1 ? "person" : "people"}` : "Nothing outstanding";
@@ -1581,11 +1606,31 @@
     owedUI("owedItems").querySelector("h3").classList.toggle("hidden", !outstanding.length);
     owedUI("owedPaid").classList.toggle("hidden", !paid.length);
     owedUI("owedPaidItems").innerHTML = paid.join("");
-    els.owedPaymentHistory.innerHTML = debt.payments.slice().reverse().map(payment => {
+    field("moneyOwedDetail").querySelector(".copy-status").textContent = "";
+    field("statementText").hidden = true;
+    field("statementText").value = "";
+    const groups = new Map();
+    for (const payment of debt.payments) {
+      const key = payment.transactionId || payment.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(payment);
+    }
+    const paymentRow = payment => {
       const item = debt.items.find(entry => entry.id === payment.itemId);
       const date = normalizeOwedCreatedDate(payment.date) ? formatShortDate(payment.date) : "Date unknown";
       return owedLine("payment", payment, item ? owedItemName(debt, item) : "Payment", date, payment.amount);
+    };
+    els.owedPaymentHistory.innerHTML = [...groups.values()].reverse().map(parts => {
+      const total = roundMoney(parts.reduce((sum, part) => sum + part.amount, 0));
+      const rows = parts.map(paymentRow).join("");
+      return parts.length === 1 ? rows : `<section class="receipt"><strong>${escapeHtml(owedMoney(total))} · ${parts.length} allocations</strong>${rows}</section>`;
     }).join("") || "<p>No payments recorded yet.</p>";
+    const describe = p => {
+      const item = debt.items.find(i => i.id === p.itemId);
+      return [owedMoney(p.amount), p.date, item?.reason || p.itemId].join(" · ");
+    };
+    field("corrections").textContent = (debt.paymentChanges || []).slice().reverse().map(change =>
+      `${change.at.slice(0, 10)} · ${describe(change.before)} → ${change.after ? describe(change.after) : "Reversed"}`).join("\n");
     refreshIcons();
   }
 
@@ -1593,6 +1638,7 @@
     selectedOwedId = id;
     const debt = selectedDebt();
     if (!debt) return;
+    field("statementFrom").value = field("statementTo").value = "";
     owedUI("owedPaid").open = owedUI("owedHistory").open = false;
     owedUI("owedDetailStatus").textContent = "";
     renderOwedDetail(debt);
@@ -1726,7 +1772,7 @@
   }
 
   function finishOwedChange(message) {
-    saveState();
+    if (!saveState()) return;
     owedUI("owedEditor").close();
     renderMoneyOwed();
     owedFeedback(message);
@@ -1850,6 +1896,7 @@
 
   function recordOwedPayment(event) {
     event.preventDefault();
+    if (!owedUI("owedEditor").open) return;
     const debt = selectedDebt();
     const amount = roundMoney(els.owedPaymentAmount.value);
     const itemId = els.owedPaymentItem.value;
@@ -1861,11 +1908,14 @@
     const date = els.owedPaymentDate.value;
     if (editing) {
       if (!itemId) return owedError(els.owedPaymentItem, "Choose an item for this payment.");
+      const before = { ...editing };
       Object.assign(editing, { itemId, amount, date });
+      (debt.paymentChanges ??= []).push({ at: new Date().toISOString(), before, after: { ...editing } });
     } else {
       const parts = itemId ? [{ itemId, amount }] : allocatePayment(debt, amount);
       if (!parts.length) return owedError(els.owedPaymentAmount, "Check the outstanding balances and try again.");
-      for (const part of parts) debt.payments.push({ id: uid(), ...part, date });
+      const transactionId = uid();
+      for (const part of parts) debt.payments.push({ id: uid(), transactionId, ...part, date });
     }
     finishOwedChange(owedBalance(debt) <= 0 ? `${debt.person} is all settled.` : editing ? "Payment updated." : "Payment recorded.");
   }
@@ -1879,6 +1929,7 @@
     if (button.dataset.owedPaymentAction === "edit") return openOwedPayment(payment);
     if (!await askAction("Remove payment?", `${owedMoney(payment.amount)} will be added back to ${debt.person}’s balance.`, "Remove")) return;
     if (selectedDebt() !== debt) return;
+    (debt.paymentChanges ??= []).push({ at: new Date().toISOString(), before: payment });
     debt.payments = debt.payments.filter(entry => entry.id !== payment.id);
     finishOwedChange("Payment removed.");
   }
@@ -1909,7 +1960,158 @@
     finishOwedChange("Record deleted.");
   }
 
+  let splitId, splitSource;
+  function openSplit() {
+    splitSource = state;
+    splitId = uid();
+    field("splitForm").reset();
+    field("splitPeople").innerHTML = state.moneyOwed.map(debt =>
+      `<label><input type="checkbox" value="${escapeHtml(debt.id)}">${escapeHtml(debt.person)} · ${owedBalance(debt) > 0 ? escapeHtml(owedMoney(owedBalance(debt))) : "Settled"}</label>`).join("");
+    previewSplit();
+    field("splitSheet").showModal();
+  }
+
+  function previewSplit() {
+    const preview = field("splitPreview");
+    const fail = message => {
+      preview.textContent = message;
+      field("splitSave").disabled = true;
+      return null;
+    };
+    const people = new Map();
+    for (const box of field("splitPeople").querySelectorAll("input:checked")) {
+      const debt = state.moneyOwed.find(d => d.id === box.value);
+      if (!debt) return fail("Contacts changed. Reopen the split.");
+      people.set(debt.id, debt);
+    }
+    for (const value of field("splitNames").value.split(",")) {
+      const person = value.trim().replace(/\s+/g, " ");
+      if (!person) continue;
+      if (person.length > 80) return fail("Use names up to 80 characters.");
+      const matches = state.moneyOwed.filter(d => owedPersonKey(d.person) === owedPersonKey(person));
+      if (matches.length > 1) return fail("Choose the matching contact above instead.");
+      const existing = matches[0];
+      people.set(existing?.id || "new:" + owedPersonKey(person), existing || { person });
+    }
+    const total = Math.round(field("splitTotal").valueAsNumber * 100);
+    const count = people.size + 1;
+    if (!people.size || !Number.isSafeInteger(total) || !field("splitTotal").validity.valid)
+      return fail("Enter the total and at least one other person. Your share is included automatically.");
+    if (total < count) return fail("Allow at least one penny per person.");
+    const base = Math.floor(total / count);
+    const shares = [...people.values(), { person: "You (paid)" }].map((person, index) =>
+      ({ person, pennies: base + Number(index < total % count) }));
+    const payer = shares.pop();
+    preview.textContent = [`${count} shares · ${owedMoney((total - payer.pennies) / 100)} owed to you`,
+      ...[payer, ...shares].map(({person, pennies}) => `${person.person} · ${owedMoney(pennies / 100)}${pennies > base ? " (+1p)" : ""}`)].join("\n");
+    field("splitSave").disabled = !field("splitLabel").value.trim();
+    return shares;
+  }
+
+  function saveSplit(event) {
+    event.preventDefault();
+    if (splitSource !== state) {
+      splitSource = state;
+      previewSplit();
+      field("splitPreview").prepend("Records changed. Review the split again.\n");
+      return;
+    }
+    const reason = field("splitLabel").value.trim();
+    if (!splitId || !reason || !field("splitSheet").open) return;
+    const shares = previewSplit();
+    if (!shares || state.moneyOwed.some(d => d.items.some(i => i.split?.id === splitId))) return;
+    const createdDate = todayIso();
+    const split = { id: splitId, label: reason, date: createdDate };
+    for (const {person, pennies} of shares) {
+      const debt = person.id ? person : { id: uid(), person: person.person, reason, createdDate, amount: 0, items: [], payments: [] };
+      if (!person.id) state.moneyOwed.push(debt);
+      debt.items.push({ id: uid(), reason, createdDate, amount: pennies / 100, split });
+      debt.amount = (Math.round(debt.amount * 100) + pennies) / 100;
+    }
+    if (!saveState()) {
+      splitSource = state;
+      return;
+    }
+    splitId = splitSource = null;
+    field("splitSheet").close();
+    field("owedSearch").value = "";
+    setOwedView(false);
+    renderMoneyOwed();
+    showToast("Split saved locally.");
+  }
+
+  function renderEvent() {
+    field("eventSheet").querySelector(".copy-status").textContent = "";
+    field("draftBox").hidden = true;
+    field("privateDraft").value = "";
+    const list = field("eventPeople");
+    list.replaceChildren();
+    for (const debt of state.moneyOwed) {
+      const item = debt.items.find(i => i.split?.id === field("eventChoice").value);
+      if (!item) continue;
+      const left = owedItemBalance(debt, item.id);
+      const row = document.createElement("div");
+      row.className = "review";
+      row.textContent = `${debt.person} · ${owedMoney(item.amount)}\n${owedMoney(roundMoney(item.amount - left))} paid · ${owedMoney(left)} left`;
+      if (left > 0) {
+        const button = document.createElement("button");
+        button.className = "owed-link";
+        button.textContent = "Draft reminder";
+        button.onclick = () => {
+          field("eventSheet").querySelector(".copy-status").textContent = "";
+          field("draftBox").hidden = false;
+          field("privateDraft").value = `Hi ${debt.person}, a quick reminder about ${item.split.label} on ${item.split.date}. You have ${owedMoney(left)} left of ${owedMoney(item.amount)}. Thanks!`;
+          field("privateDraft").focus();
+        };
+        row.append(button);
+      }
+      list.append(row);
+    }
+  }
+
+  async function copyPrivate(area) {
+    area.hidden = false;
+    area.select();
+    try {
+      await navigator.clipboard.writeText(area.value);
+      area.closest("dialog").querySelector(".copy-status").textContent = "Copied";
+    } catch {
+      area.closest("dialog").querySelector(".copy-status").textContent = "Select the text and copy it manually.";
+    }
+  }
+
   function bindOwedEvents() {
+    field("splitSheet").onclose = () => { splitId = splitSource = null; };
+    field("openSplit").onclick = openSplit;
+    field("splitForm").oninput = previewSplit;
+    field("splitFind").oninput = () => {
+      for (const label of field("splitPeople").children)
+        label.hidden = !owedSearchKey(label.textContent).includes(owedSearchKey(field("splitFind").value));
+    };
+    field("splitForm").onsubmit = saveSplit;
+    field("openEvents").onclick = () => {
+      const events = new Map();
+      for (const debt of state.moneyOwed) for (const {split} of debt.items)
+        if (split) events.set(split.id, new Option(`${split.label} · ${split.date}`, split.id));
+      field("eventChoice").replaceChildren(...[...events.values()].reverse());
+      renderEvent();
+      field("eventSheet").showModal();
+    };
+    field("eventChoice").onchange = renderEvent;
+    field("copyDraft").onclick = () => copyPrivate(field("privateDraft"));
+    field("copyStatement").onclick = () => {
+      const debt = selectedDebt();
+      const from = field("statementFrom").value, to = field("statementTo").value;
+      if (from && to && from > to) return owedFeedback("Choose a start date before the end date.");
+      const lines = [...debt.items.map(i => [i.createdDate, owedItemName(debt, i), i.amount]),
+        ...debt.payments.map(p => [p.date, "Paid", -p.amount])]
+        .filter(([date]) => (!from || date >= from) && (!to || (date && date <= to)))
+        .sort(([date], [other]) => date.localeCompare(other));
+      field("statementText").value = [`${debt.person} · ${from || "Start"} to ${to || "now"}`,
+        ...lines.map(([date, label, amount]) => `${date || "Undated"} · ${label} · ${owedMoney(amount)}`),
+        `Current balance (all dates) · ${owedMoney(owedBalance(debt))}`].join("\n");
+      copyPrivate(field("statementText"));
+    };
     owedUI("owedOpen").addEventListener("click", () => setOwedView(false));
     owedUI("owedSettled").addEventListener("click", () => setOwedView(true));
     owedUI("owedSearch").addEventListener("input", renderOwedList);
