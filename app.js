@@ -1032,7 +1032,8 @@
     render();
   }
 
-  function syncInvoiceDraftFromForm() {
+  function syncInvoiceDraftFromForm(event) {
+    if (event && ![els.invoiceCompany, els.invoiceDate, els.billNote].includes(event.target)) return;
     state.invoiceDraft = {
       company: selectedInvoiceCompany(),
       invoiceDate: els.invoiceDate.value || todayIso(),
@@ -1153,11 +1154,39 @@
     showToast("Current log cleared.");
   }
 
+  let invoiceCandidates = [];
+  const excludedShifts = new Set();
+
+  function showInvoiceChoices(reset = false) {
+    if (reset) excludedShifts.clear();
+    const from = field("billFrom").value, to = field("billTo").value;
+    invoiceCandidates = sortedEntries(entriesForCompany(selectedInvoiceCompany()))
+      .filter(entry => (!from || entry.date >= from) && (!to || entry.date <= to));
+    field("billShifts").innerHTML = invoiceCandidates.map((entry, index) =>
+      `<label><input type="checkbox" value="${index}" ${excludedShifts.has(entry) ? "" : "checked"}>
+        <span>${escapeHtml(formatShortDate(entry.date))} · ${escapeHtml(entry.work)}<br>
+        ${escapeHtml(entryQuantityLabel(entry))} · ${escapeHtml(money(entryAmount(entry)))}</span></label>`).join("");
+    renderSummary();
+  }
+
+  function selectedShifts() {
+    return invoiceCandidates.filter(entry => !excludedShifts.has(entry));
+  }
+
   function createInvoice() {
-    syncInvoiceDraftFromForm();
+    if (!els.invoiceDialog.open) return;
+    const selected = new Set(selectedShifts());
+    if (invoiceCandidates.some(entry => !state.entries.includes(entry) ||
+        !sameCompanyName(entryCompanyName(entry), selectedInvoiceCompany()))) {
+      showInvoiceChoices(true);
+      els.invoiceHelp.textContent = "The log changed. Review the selection again.";
+      return;
+    }
+    state.invoiceDraft.invoiceDate = els.invoiceDate.value;
+    state.invoiceDraft.billNote = els.billNote.value.trim();
 
     const company = selectedInvoiceCompany();
-    const entries = sortedEntries(entriesForCompany(company)).map((entry) => ({ ...entry, company: entryCompanyName(entry) }));
+    const entries = [...selected].map((entry) => ({ ...entry, company: entryCompanyName(entry) }));
 
     if (!entries.length) {
       showToast(`Add work days for ${company} before creating an invoice.`);
@@ -1202,15 +1231,22 @@
       },
     };
 
-    els.invoiceDialog.close();
-    els.invoiceFilter.value = "all";
-    selectWorkView("history");
     state.invoices.unshift(invoice);
-    state.entries = state.entries.filter((entry) => !sameCompanyName(entryCompanyName(entry), company));
+    state.entries = state.entries.filter(entry => !selected.has(entry));
     state.settings.nextInvoiceNumber = incrementInvoiceNumber(number);
     state.invoiceDraft.invoiceDate = todayIso();
     state.invoiceDraft.company = invoiceCompanyOptions()[0] || state.settings.defaultCompany;
-    saveState();
+    if (!saveState()) {
+      // Restore references without changing the user's exceptions on retry.
+      const checked = invoiceCandidates.map(entry => selected.has(entry));
+      showInvoiceChoices(true);
+      invoiceCandidates.forEach((entry, i) => { if (!checked[i]) excludedShifts.add(entry); });
+      showInvoiceChoices();
+      return;
+    }
+    els.invoiceDialog.close();
+    els.invoiceFilter.value = "all";
+    selectWorkView("history");
     resetEntryForm();
     syncFormsFromState();
     render();
@@ -2215,7 +2251,7 @@
   }
 
   function openRateSettings() {
-    const daily = els.invoiceDialog.open && !entriesNeedHourlyRate(entriesForCompany(selectedInvoiceCompany()));
+    const daily = els.invoiceDialog.open && !entriesNeedHourlyRate(selectedShifts());
     els.invoiceDialog.close();
     openSettings();
     const field = daily ? els.dailyRate : els.defaultRate;
@@ -2224,7 +2260,10 @@
   }
 
   function renderSummary() {
-    const companyEntries = entriesForCompany(selectedInvoiceCompany());
+    const companyEntries = selectedShifts();
+    field("selectionCount").textContent = `${companyEntries.length} of ${invoiceCandidates.length} shifts selected`;
+    const { businessName, yourName, businessContact } = state.settings;
+    field("businessPreview").textContent = [businessName, yourName, businessContact].filter(Boolean).join("\n") || "No business details set. Add them in Settings → Invoices.";
     const needsRate = entriesNeedHourlyRate(companyEntries) && hourlyRate() <= 0;
     const needsDaily = entriesFixedTotal(companyEntries) > 0 && dailyWage() <= 0;
     els.summaryHours.textContent = formatHours(currentHours()) + " hrs";
@@ -4196,6 +4235,10 @@
   }
 
   function applyRemoteState(remoteState) {
+    if (els.invoiceDialog.open) {
+      els.invoiceDialog.close();
+      showToast("Records changed. Reopen the invoice to review the updated shifts.");
+    }
     const currentAccount = state.account;
     applyingCloudState = true;
     state = normalizeState({
@@ -4629,8 +4672,17 @@
     els.cancelEdit.addEventListener("click", () => els.shiftDialog.close());
     els.deleteShift.addEventListener("click", () => deleteEntry(els.entryId.value));
     els.invoiceFilter.addEventListener("change", () => { renderHistory(); refreshIcons(); });
-    els.newInvoice.addEventListener("click", () => {
+    field("billShifts").onchange = event => {
+      const entry = invoiceCandidates[Number(event.target.value)];
+      if (event.target.checked) excludedShifts.delete(entry);
+      else excludedShifts.add(entry);
       renderSummary();
+    };
+    for (const id of ["billFrom", "billTo"]) field(id).oninput = () => showInvoiceChoices();
+    els.invoiceCompany.onchange = () => showInvoiceChoices(true);
+    els.newInvoice.addEventListener("click", () => {
+      field("billFrom").value = field("billTo").value = "";
+      showInvoiceChoices(true);
       els.invoiceDialog.showModal();
       els.invoiceCompany.focus();
     });

@@ -2448,3 +2448,8 @@ dialog [hidden] { display:none !important; }
 #corrections:empty { display:none; }
 .save-warning { border:2px solid var(--danger); }
 dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--surface); padding:10px; }
+
+#billShifts label { padding:8px 2px; line-height:1.5; }
+#billShifts label + label { border-top:1px solid var(--line); }
+#billShifts label:has(:checked) { color:var(--teal-dark); }
+.work-dialog .two-column > *, .work-dialog input { min-width:0; max-width:100%; }
