@@ -1083,6 +1083,7 @@
     const entry = state.entries.find((item) => item.id === id);
     if (!entry) return;
 
+    field("repeatShift").hidden = true;
     els.entryId.value = entry.id;
     els.workDate.value = entry.date;
     renderCompanySelect(els.entryCompany, [...state.settings.companies, entryCompanyName(entry)], entryCompanyName(entry));
@@ -1499,19 +1500,19 @@
     });
     els.moneyOwedList.innerHTML = people.map(({ debt, balance, items }) => {
       const summary = items.map(item => item.reason).filter(Boolean).join(" · ") || (items.length > 1 ? `${items.length} items` : "");
-      return `<button class="money-owed-row" type="button" data-owed-id="${escapeHtml(debt.id)}" aria-haspopup="dialog">
+      return `<div class="person-row"><button class="money-owed-row" type="button" data-owed-id="${escapeHtml(debt.id)}" aria-haspopup="dialog">
         ${owedAvatar(debt.person)}
         <span class="owed-name"><strong>${escapeHtml(debt.person)}</strong>${summary ? `<small>${escapeHtml(summary)}</small>` : ""}</span>
         <span class="owed-value">${showSettled ? "Settled" : escapeHtml(owedMoney(balance))}</span>
         <span class="owed-chevron" aria-hidden="true"></span>
-      </button>`;
+      </button>${showSettled ? "" : `<button type="button" class="owed-link" data-log-for="${escapeHtml(debt.id)}" aria-label="Log payment for ${escapeHtml(debt.person)}">Log payment</button>`}</div>`;
     }).join("");
     els.moneyOwedEmpty.classList.toggle("hidden", Boolean(people.length));
     if (people.length) return;
     const empty = query ? ["search", "No matches", "Try another name or reason."]
       : showSettled ? ["history", "No settled debts", "Fully paid records will appear here."]
       : state.moneyOwed.length ? ["circle-check", "All settled", "Nobody owes you money right now."]
-      : ["hand-coins", "No outstanding debts", "Choose Add debt to start tracking what someone owes you."];
+      : ["hand-coins", "No outstanding debts", "Choose Add expense to start tracking what someone owes you."];
     els.moneyOwedEmpty.innerHTML = `<i data-lucide="${empty[0]}" aria-hidden="true"></i><h2>${empty[1]}</h2><p>${empty[2]}</p>`;
     refreshIcons();
   }
@@ -1647,7 +1648,7 @@
       .sort((a, b) => a.rank - b.rank || a.debt.person.localeCompare(b.debt.person)).slice(0, 5) : [];
     const exact = state.moneyOwed.find(debt => owedPersonKey(debt.person) === owedPersonKey(els.owedPerson.value));
     owedUI("owedNameHint").textContent = exact ? `Adds to ${exact.person}’s existing record. Use a different name for a new person.` : "";
-    owedUI("owedSubmit").textContent = exact ? "Add to existing record" : "Add debt";
+    owedUI("owedSubmit").textContent = exact ? "Add to existing record" : "Add expense";
     els.owedPeopleOptions.innerHTML = matches.map(({ debt }, i) => {
       const amount = owedBalance(debt);
       return `<li role="option" aria-selected="false" id="owedMatch${i}" data-match-id="${escapeHtml(debt.id)}">
@@ -1712,7 +1713,7 @@
       els.owedAmount.value = item.amount.toFixed(2);
       els.owedReason.value = item.reason;
     }
-    const title = item ? "Edit amount" : debt ? "Add amount" : "Add debt";
+    const title = item ? "Edit amount" : debt ? "Add amount" : "Add expense";
     owedUI("owedSubmit").textContent = item ? "Save changes" : title;
     openOwedEditor(els.moneyOwedForm, title, debt ? els.owedAmount : els.owedPerson);
   }
@@ -1796,7 +1797,15 @@
     const debt = selectedDebt();
     const amount = els.owedPaymentAmount.valueAsNumber;
     preview.textContent = "";
-    if (!debt || editingOwedPaymentId || els.owedPaymentItem.value) return;
+    if (!debt) return;
+    if (els.owedPaymentAmount.validity.rangeOverflow) {
+      preview.textContent = "Above the balance. Choose Pay in full or reduce the amount. No credit will be created.";
+      return;
+    }
+    if (els.owedPaymentItem.value) {
+      preview.textContent = els.owedPaymentItem.selectedOptions[0].text;
+      return;
+    }
     if (!amount) {
       preview.textContent = "We’ll clear an exact match first. Otherwise we’ll pay the smallest balances first.";
       return;
@@ -1820,6 +1829,7 @@
     const debt = selectedDebt();
     editingOwedPaymentId = payment?.id || null;
     els.moneyPaymentForm.reset();
+    owedUI("paymentOptions").open = Boolean(payment);
     const items = debt.items.filter(entry => owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId) > 0);
     els.owedPaymentItem.replaceChildren();
     if (!payment && items.length > 1) els.owedPaymentItem.add(new Option("Automatic", ""));
@@ -1905,6 +1915,12 @@
     owedUI("owedSearch").addEventListener("input", renderOwedList);
     owedUI("owedSort").addEventListener("change", renderOwedList);
     els.moneyOwedList.addEventListener("click", event => {
+      const pay = event.target.closest("[data-log-for]");
+      if (pay) {
+        selectedOwedId = pay.dataset.logFor;
+        if (selectedDebt()) openOwedPayment();
+        return;
+      }
       const id = event.target.closest("[data-owed-id]")?.dataset.owedId;
       if (id) openOwedDetail(id);
     });
@@ -1912,7 +1928,7 @@
       button.addEventListener("click", () => button.closest("dialog").close()));
     owedUI("moneyOwedDetail").addEventListener("close", () => {
       if (owedUI("moneyOwedDetail").open) return;
-      const row = Array.from(els.moneyOwedList.children).find(button => button.dataset.owedId === selectedOwedId);
+      const row = Array.from(els.moneyOwedList.querySelectorAll("[data-owed-id]")).find(button => button.dataset.owedId === selectedOwedId);
       row?.focus({ preventScroll: true });
       selectedOwedId = null;
     });
@@ -1968,9 +1984,30 @@
       panel.classList.toggle("hidden", panel.dataset.workPanel !== view));
   }
 
+  const field = id => document.getElementById(id);
+
+  function lastShift() {
+    return [...state.entries, ...state.invoices.flatMap(invoice => invoice.entries)]
+      .reduce((last, entry) => !last || (entry.createdAt || entry.date) >= (last.createdAt || last.date) ? entry : last, null);
+  }
+
+  function repeatShift() {
+    const last = lastShift();
+    if (!last || els.entryId.value) return;
+    els.workDate.value = todayIso();
+    renderCompanySelect(els.entryCompany, [...state.settings.companies, entryCompanyName(last)], entryCompanyName(last));
+    els.workDescription.value = last.work;
+    els.chargeType.value = last.chargeType;
+    els.hoursWorked.value = entryIsFixed(last) ? "" : entryHours(last);
+    els.fixedAmount.value = entryIsFixed(last) ? last.fixedAmount : "";
+    updateChargeTypeControls();
+    (entryIsFixed(last) ? els.fixedAmount : els.hoursWorked).focus();
+  }
+
   function startShift(date = todayIso()) {
     resetEntryForm();
     els.workDate.value = date;
+    field("repeatShift").hidden = !lastShift();
     els.shiftDialog.showModal();
     els.hoursWorked.focus();
   }
@@ -2648,6 +2685,8 @@
   function renderPlexUsers() {
     const filter = els.plexSearch.value.trim().toLowerCase();
     const group = els.memberFilter.value;
+    document.querySelectorAll(".member-filters button").forEach(button =>
+      button.setAttribute("aria-pressed", String(button.dataset.group === group)));
     document.querySelectorAll("[data-plex-filter]").forEach(button =>
       button.setAttribute("aria-pressed", String(button.dataset.plexFilter === group)));
     const users = plexManager.users.filter(user => user.accountStatus === "enabled" &&
@@ -4374,6 +4413,13 @@
     els.chargeType.addEventListener("change", updateChargeTypeControls);
     document.querySelectorAll("[data-work-view]").forEach(button =>
       button.addEventListener("click", () => selectWorkView(button.dataset.workView)));
+    field("repeatShift").addEventListener("click", repeatShift);
+    field("shiftToday").addEventListener("click", () => { els.workDate.value = todayIso(); });
+    field("shiftYesterday").addEventListener("click", () => {
+      const date = new Date();
+      date.setDate(date.getDate() - 1);
+      els.workDate.value = toIsoDate(date);
+    });
     els.newShift.addEventListener("click", () => startShift());
     els.logSelectedDate.addEventListener("click", () => startShift(selectedCalendarDate));
     els.editRate.addEventListener("click", openRateSettings);
@@ -4435,6 +4481,10 @@
         els.refreshMembers.disabled = false;
       }
     });
+    document.querySelectorAll(".member-filters button").forEach(button => button.addEventListener("click", () => {
+      els.memberFilter.value = button.dataset.group;
+      renderPlexUsers();
+    }));
     els.resetMembers.addEventListener("click", () => {
       els.plexSearch.value = "";
       els.memberFilter.value = "all";

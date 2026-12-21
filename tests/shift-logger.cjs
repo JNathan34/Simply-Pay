@@ -38,6 +38,15 @@ test('work log, date shortcuts, rates, per-company invoicing and restoring shift
       await fits();
       await page.fill('#hoursWorked', '5');
       await click('#saveEntry');
+      await click('#newShift');
+      const today = await page.inputValue('#workDate');
+      await click('#shiftYesterday');
+      assert.notEqual(await page.inputValue('#workDate'), today);
+      await click('#repeatShift');
+      assert.equal(await page.inputValue('#workDate'), today);
+      assert.equal(await page.inputValue('#hoursWorked'), '5');
+      assert.equal((await read()).entries.length, 1);
+      await click('#cancelEdit');
       await click('.shift-row');
       await page.fill('#hoursWorked', '4.5');
       await click('#saveEntry');

@@ -2407,3 +2407,31 @@ body[data-product] :is(.secondary-button:hover,.plex-payment-table tr[data-plex-
   .invoice-symbol { display: none; }
   .work-dialog { padding-inline: 14px; }
 }
+
+.shortcuts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.shortcuts button, .person-row [data-log-for] {
+  min-height:44px; border-radius:12px; padding:8px 12px; background:var(--surface-strong);
+  color:var(--ink); font-weight:600; font-size:.88rem; overflow-wrap:anywhere;
+}
+.shortcuts button[hidden] { display:none; }
+.shortcuts button:hover, .shortcuts [aria-pressed=true], .person-row [data-log-for] {
+  color:var(--teal-dark); background:var(--mint);
+}
+.member-filters { margin:12px 0; }
+.person-row { display:flex; align-items:center; gap:12px; }
+.person-row + .person-row { border-top:1px solid var(--line); }
+.person-row .money-owed-row { min-width:0; flex:1; }
+.person-row:has([data-log-for]) .owed-chevron { display:none; }
+.person-row [data-log-for] { flex:none; }
+dialog { scroll-padding-block:16px; }
+dialog :focus-visible, .shortcuts button:focus-visible { outline:3px solid var(--teal); outline-offset:2px; }
+dialog summary { cursor:pointer; min-height:44px; padding-block:12px; font-weight:600; }
+@media(max-width:560px) {
+  .person-row [data-log-for] { max-width:30%; padding:6px 9px; }
+  .person-row .money-owed-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; }
+  .person-row .owed-avatar { grid-row:span 2; }
+  .person-row .owed-value { grid-column:2; text-align:left; max-width:none; }
+  .person-row .owed-chevron { display:none; }
+  .member-filters { gap:4px; }
+  .member-filters button { flex:1; padding-inline:6px; }
+}

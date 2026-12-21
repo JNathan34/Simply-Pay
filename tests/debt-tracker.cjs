@@ -140,6 +140,7 @@ test("partial and final payments, date changes, reopening and item edits survive
   await page.click("#owedSubmit");
   await page.click("#openOwedPayment");
   assert.equal(await page.inputValue("#owedPaymentItem"), "");
+  await page.click("#paymentOptions summary");
   await page.selectOption("#owedPaymentItem", { index: 2 });
   await page.click("#owedPayFull");
   assert.equal(await page.inputValue("#owedPaymentAmount"), "8.50");
@@ -265,6 +266,7 @@ test("creation dates stay in the details, payment picker and paid history, outsi
   assert.deepEqual(await page.locator(".owed-item-date").allTextContents(), ["01 Mar 2026", "02 Apr 2026"]);
   await page.click("#openOwedPayment");
   assert.match(await page.textContent("#owedPaymentItem"), /01 Mar 2026.*02 Apr 2026/);
+  await page.click("#paymentOptions summary");
   await page.selectOption("#owedPaymentItem", { index: 2 });
   await page.click("#owedPayFull");
   await page.click("#owedPaymentSubmitText");
@@ -301,4 +303,16 @@ test("older items use their own stored timestamps, never the date of a reload or
   await page.click(".money-owed-row");
   assert.deepEqual(await page.locator(".owed-item-date").allTextContents(), ["09 Nov 2026", "Date unknown"]);
   assert.equal((await saved(page))[0].items[1].createdDate, "");
+});
+
+test("row payment previews today and keeps allocation controls optional", async t => {
+  const page = await fixture(t, 360);
+  await page.click('[data-log-for="alex"]');
+  assert.ok(await page.isHidden("#owedPaymentItem"));
+  assert.match(await page.inputValue("#owedPaymentDate"), /^\d{4}-\d\d-\d\d$/);
+  await page.fill("#owedPaymentAmount", "41");
+  assert.match(await page.textContent("#owedPaymentPreview"), /No credit/);
+  await page.click("#owedPayFull");
+  await page.click("#owedPaymentSubmitText");
+  assert.equal(await page.textContent("#owedTotal"), "£20.00");
 });
