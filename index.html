@@ -15,7 +15,8 @@
     <!-- This first frame must work before the app stylesheet or scripts arrive. -->
     <style>
       html:has(#launch) { background: #073f3b; overflow: hidden; }
-      #launch ~ .app-shell { visibility: hidden; }
+      /* Unstyled tables must not widen the phone viewport during startup. */
+      #launch ~ .app-shell { display: none; }
       #launch {
         position: fixed; inset: 0; z-index: 1000;
         display: grid; place-items: center;
@@ -49,10 +50,22 @@
         #launchRetry { position: static; transform: none; margin-top: 16px; }
       }
     </style>
+    <script>
+      function showLaunchError() {
+        const retry = document.getElementById("launchRetry");
+        if (retry) {
+          retry.querySelector("[role=alert]").textContent = "Couldn’t open Simply Pay. Check your connection and try again.";
+          retry.hidden = false;
+        } else if (document.readyState === "loading") {
+          // A cached download error can arrive before the body is parsed.
+          document.addEventListener("DOMContentLoaded", showLaunchError, { once: true });
+        }
+      }
+    </script>
     <link rel="preload" as="style" href="styles.css?v=84" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=84" media="print" />
-    <script defer src="lib/allocate-payment.js?v=1"></script>
-    <script defer src="app.js?v=41"></script>
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=84" media="print" onerror="showLaunchError()" />
+    <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=41" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>

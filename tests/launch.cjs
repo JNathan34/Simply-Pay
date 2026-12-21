@@ -22,7 +22,7 @@ after(async () => { await browser?.close(); });
 
 async function newPage(t, product = "money-owed", installed = false) {
   const page = await browser.newPage({
-    viewport: { width: 360, height: 740 }, reducedMotion: "reduce",
+    viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce",
     serviceWorkers: installed ? "allow" : "block"
   });
   const errors = [];
@@ -57,11 +57,22 @@ for (const file of ["styles.css", "app.js"]) {
       await route.fallback();
     });
     await page.goto("http://localhost/", { waitUntil: "commit" });
-    await page.waitForSelector("#launch .launch-mark");
-    assert(await page.isHidden(".app-shell"));
-    assert(await page.isHidden("#launchRetry"));
-    assert.equal(await page.locator(".launch-line").evaluate(el => getComputedStyle(el, "::after").animationName), "none");
-    resolve();
+    try {
+      await page.waitForSelector("#launch .launch-mark");
+      await page.waitForSelector(".app-shell", { state: "attached" });
+      assert(await page.isHidden(".app-shell"));
+      assert(await page.isHidden("#launchRetry"));
+      assert.equal(await page.locator(".launch-line").evaluate(el => getComputedStyle(el, "::after").animationName), "none");
+      for (const viewport of [{ width: 360, height: 740 }, { width: 667, height: 320 }]) {
+        await page.setViewportSize(viewport);
+        const brand = await page.locator(".launch-brand").boundingBox();
+        assert(Math.abs(brand.x + brand.width / 2 - viewport.width / 2) <= 1, "Launch brand is horizontally centred");
+        assert(Math.abs(brand.y + brand.height / 2 - viewport.height / 2) <= viewport.height * 0.05);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      }
+    } finally {
+      resolve();
+    }
     await page.waitForSelector("#launch", { state: "detached" });
     assert.equal(await page.textContent("#productTitle"), "Debt Tracker");
     assert.equal(await page.getAttribute("html", "data-theme"), "dark");
@@ -119,17 +130,22 @@ test("invoice tools are fetched on demand and a failed request can be retried", 
   assert.equal(requests.length, 3);
 });
 
-test("a failed core download offers a retry and keeps saved data intact", async t => {
-  const page = await newPage(t);
-  await page.route("**/lib/allocate-payment.js?*", route => route.abort(), { times: 1 });
-  await page.goto("http://localhost/");
-  await page.waitForSelector("#launchRetry");
-  assert(await page.isHidden(".app-shell"));
-  await page.click("#launchRetry button");
-  await page.waitForSelector("#moneyOwedContent");
-  assert.equal(await page.textContent("#productTitle"), "Debt Tracker");
-  assert.match(await page.textContent("#moneyOwedContent"), /Sam/);
-});
+for (const file of ["styles.css", "app.js", "lib/allocate-payment.js"]) {
+  test("failed " + file + " download offers an immediate retry and keeps saved data intact", async t => {
+    const page = await newPage(t);
+    const url = "**/" + file + "?*";
+    await page.route(url, route => route.abort());
+    await page.goto("http://localhost/");
+    await page.waitForSelector("#launchRetry");
+    assert.match(await page.textContent("#launchRetry"), /Check your connection/);
+    assert(await page.isHidden(".app-shell"));
+    await page.unroute(url);
+    await page.click("#launchRetry button");
+    await page.waitForSelector("#moneyOwedContent");
+    assert.equal(await page.textContent("#productTitle"), "Debt Tracker");
+    assert.match(await page.textContent("#moneyOwedContent"), /Sam/);
+  });
+}
 
 test("an installed launch uses a complete local copy if the site stalls or goes offline", async t => {
   // A real loopback server exercises the browser's worker and Cache Storage together.

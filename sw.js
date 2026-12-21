@@ -1,4 +1,4 @@
-const CACHE_NAME = "simply-pay-v107";
+const CACHE_NAME = "simply-pay-v108";
 const HOME = self.registration.scope;
 const APP_SHELL = [
   "./",
