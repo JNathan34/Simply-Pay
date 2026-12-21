@@ -1976,3 +1976,8 @@ select:focus {
   .plex-quick-dialog { margin:auto auto max(12px,env(safe-area-inset-bottom)); }
   #plexDetail { scroll-margin-top:14px; }
 }
+
+/* Compact, wrapping search and status controls across all three modes. */
+.list-tools { display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; margin-bottom:0.75rem; }
+.list-tools input[type="search"] { flex:1 1 10rem; min-width:0; width:auto; }
+.list-tools select { flex:0 1 auto; min-width:0; width:auto; max-width:100%; }

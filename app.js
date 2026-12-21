@@ -1419,6 +1419,14 @@
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && !value.startsWith("0000") ? value : "";
   }
 
+  const filterUI = (id) => document.getElementById(id);
+  const matchesFilter = (query, ...values) => !query || values.some(value => String(value ?? "").toLowerCase().includes(query));
+  const matchesDebtStatus = (status, balance) => status === "all" || (status === "open" ? balance > 0 : balance <= 0);
+  const matchesPlexStatus = (filter, status) => filter === "all" ||
+    (filter === "overdue" && status === "Overdue") ||
+    (filter === "due" && ["Due today", "Due soon"].includes(status)) ||
+    (filter === "paid" && status === "Paid");
+
   function renderMoneyOwed() {
     const debts = state.moneyOwed || [];
     const open = debts.filter((item) => owedBalance(item) > 0);
@@ -1431,8 +1439,13 @@
       .sort((left, right) => left.person.localeCompare(right.person))
       .map((item) => `<option value="${escapeHtml(item.person)}"></option>`)
       .join("");
-    els.moneyOwedEmpty.classList.toggle("hidden", debts.length > 0);
-    els.moneyOwedList.innerHTML = debts.slice().sort((a, b) => owedBalance(b) - owedBalance(a)).map((item) => {
+    const query = filterUI("debtSearch").value.trim().toLowerCase();
+    const status = filterUI("debtStatusFilter").value;
+    const visible = debts.filter(item => matchesFilter(query, item.person) && matchesDebtStatus(status, owedBalance(item)));
+    if (visible.length !== debts.length) els.owedCount.textContent = `${visible.length} of ${debts.length} people`;
+    els.moneyOwedEmpty.querySelector("p").textContent = debts.length ? "No matching people." : "No debts yet.";
+    els.moneyOwedEmpty.classList.toggle("hidden", visible.length > 0);
+    els.moneyOwedList.innerHTML = visible.slice().sort((a, b) => owedBalance(b) - owedBalance(a)).map((item) => {
       const status = owedStatus(item);
       const created = item.createdDate
         ? `Created ${new Date(item.createdDate).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`
@@ -1631,7 +1644,9 @@
   }
 
   function renderLog() {
-    const entries = sortedEntries(state.entries);
+    const query = filterUI("shiftSearch").value.trim().toLowerCase();
+    const entries = sortedEntries(state.entries.filter(entry => matchesFilter(query, entryCompanyName(entry), entry.work)));
+    els.emptyLog.querySelector("p").textContent = state.entries.length ? "No matching work days." : "No unbilled hours yet.";
     els.logCount.textContent = `${entries.length} ${entries.length === 1 ? "work day" : "work days"}`;
     els.emptyLog.classList.toggle("hidden", entries.length > 0);
     els.logList.innerHTML = entries
@@ -2167,8 +2182,11 @@
 
   function renderPlexUsers() {
     const filter = els.plexSearch.value.trim().toLowerCase();
-    const users = plexManager.users.filter((user) => user.accountStatus === "enabled" && [user.displayName, user.email, user.plexUsername].filter(Boolean)
-      .some((value) => value.toLowerCase().includes(filter))).map((user, index) => ({ user, index }));
+    const status = filterUI("plexStatusFilter").value;
+    const users = plexManager.users.filter(user => user.accountStatus === "enabled" &&
+      matchesFilter(filter, user.displayName, user.email, user.plexUsername) &&
+      matchesPlexStatus(status, plexSimpleStatus(user)[0])).map((user, index) => ({ user, index }));
+    filterUI("plexClearFilters").classList.toggle("hidden", !filter && status === "all");
     if (!plexSort.column) users.sort((a,b) => plexSimpleStatus(a.user)[2] - plexSimpleStatus(b.user)[2] || plexSortValue(a.user,"due") - plexSortValue(b.user,"due") || a.index-b.index);
     if (plexSort.column) {
       users.sort((left, right) => {
@@ -3615,6 +3633,16 @@
     els.companiesList.addEventListener("change", handleCompanyChange);
     els.plexSigninButton.addEventListener("click", startPlexSignin);
     els.plexSearch.addEventListener("input", renderPlexUsers);
+    filterUI("shiftSearch").addEventListener("input", renderLog);
+    filterUI("debtSearch").addEventListener("input", renderMoneyOwed);
+    filterUI("debtStatusFilter").addEventListener("change", renderMoneyOwed);
+    filterUI("plexStatusFilter").addEventListener("change", renderPlexUsers);
+    filterUI("plexClearFilters").addEventListener("click", () => {
+      els.plexSearch.value = "";
+      filterUI("plexStatusFilter").value = "all";
+      renderPlexUsers();
+      els.plexSearch.focus();
+    });
     els.plexPaymentTable.querySelector("thead").addEventListener("click", (event) => {
       const column = event.target.closest("[data-plex-sort]")?.dataset.plexSort;
       if (column) sortPlexUsers(column);
