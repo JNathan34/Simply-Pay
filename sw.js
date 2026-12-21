@@ -1,10 +1,10 @@
-const CACHE_NAME = "simply-pay-v114";
+const CACHE_NAME = "simply-pay-v115";
 const HOME = self.registration.scope;
 const APP_SHELL = [
   "./",
-  "./styles.css?v=90",
+  "./styles.css?v=91",
   "./lib/allocate-payment.js?v=1",
-  "./app.js?v=47",
+  "./app.js?v=48",
   "./manifest.webmanifest",
   "./icons/controls.svg?v=1",
   "./icons/money-owed-logo.png?v=2",

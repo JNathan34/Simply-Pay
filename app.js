@@ -1295,6 +1295,7 @@
       total,
       currency: state.settings.currency,
       status: "unpaid",
+      receivedMinor: 0,
       paidAt: "",
       createdAt: new Date().toISOString(),
       periodStart: entries[0]?.date || todayIso(),
@@ -2401,13 +2402,14 @@
 
   function renderHistory() {
     const filter = els.invoiceFilter.value;
-    const invoices = state.invoices.filter(invoice => filter === "all" || invoiceIsPaid(invoice) === (filter === "paid"));
+    const invoices = state.invoices.filter(invoice => filter === "all" || invoiceReceipt(invoice).status === filter);
     els.historyCount.textContent = invoices.length + (invoices.length === 1 ? " invoice" : " invoices");
     els.emptyHistory.classList.toggle("hidden", invoices.length > 0);
     els.emptyHistory.querySelector("h2").textContent = filter === "all" ? "No invoices yet" : "No " + filter + " invoices";
     els.emptyHistory.querySelector("p").textContent = filter === "all" ? "Invoices you create will appear here." : "Choose All invoices to see your history.";
     els.historyList.innerHTML = invoices.map(invoice => {
-      const paid = invoiceIsPaid(invoice);
+      const { label, balance, received, status } = invoiceReceipt(invoice);
+      const paid = status === "paid";
       const id = escapeHtml(invoice.id);
       const period = formatShortDate(invoice.periodStart) + (invoice.periodEnd !== invoice.periodStart ? " – " + formatShortDate(invoice.periodEnd) : "");
       return `<details class="invoice-row">
@@ -2417,12 +2419,15 @@
             <small>Invoice ${escapeHtml(invoice.number)} · ${escapeHtml(formatShortDate(invoice.date))}</small>
           </span>
           <span class="shift-amount"><strong>${money(invoice.total, invoice.currency)}</strong>
-            <span class="status-badge ${paid ? "paid" : "unpaid"}">${paid ? "Paid" : "Unpaid"}</span>
+            <span class="status-badge ${paid ? "paid" : "unpaid"}">${label}</span>
+            ${status === "part-paid" ? `<small>${escapeHtml(money(balance / 100, invoice.currency))} left</small>` : ""}
           </span>
           <i data-lucide="chevron-down" aria-hidden="true"></i>
         </summary>
         <p>${escapeHtml(period)} · ${escapeHtml(billingSummary(invoice.entries || [], invoice.currency, invoice.rate))}${paid && invoice.paidAt ? " · Paid " + escapeHtml(formatShortDate(invoice.paidAt)) : ""}</p>
+        <p>${escapeHtml(money(received / 100, invoice.currency))} received · ${escapeHtml(money(balance / 100, invoice.currency))} remaining</p>
         <div class="invoice-actions">
+          <button class="icon-button ghost" type="button" data-action="receipt" data-id="${id}">Amount received</button>
           <button class="icon-button paid-toggle ${paid ? "is-paid" : "is-unpaid"}" type="button" data-action="${paid ? "mark-unpaid" : "mark-paid"}" data-id="${id}">
             <i data-lucide="${paid ? "rotate-ccw" : "circle-check"}"></i>${paid ? "Undo paid" : "Mark paid"}</button>
           <button class="icon-button ghost" type="button" data-action="download-pdf" data-id="${id}"><i data-lucide="file-down"></i>PDF</button>
@@ -3450,38 +3455,77 @@
       void downloadInvoice(invoice, button);
       return;
     }
-    if (button.dataset.action === "mark-paid") setInvoicePaid(invoice.id, true);
-    if (button.dataset.action === "mark-unpaid") setInvoicePaid(invoice.id, false);
+    if (button.dataset.action === "receipt") openReceipt(invoice);
+    if (button.dataset.action === "mark-paid") setReceived(invoice, invoiceReceipt(invoice).total);
+    if (button.dataset.action === "mark-unpaid") setReceived(invoice, invoice.receiptChanges?.at(-1)?.before || 0);
     if (button.dataset.action === "return-invoice") returnInvoiceToLog(invoice);
   }
 
-  function invoiceIsPaid(invoice) {
-    return invoice.status === "paid" || Boolean(invoice.paidAt);
+  function invoiceReceipt(invoice) {
+    const total = Math.round(asNumber(invoice.total) * 100);
+    const legacyPaid = invoice.status === "paid" || Boolean(invoice.paidAt);
+    const received = Number.isSafeInteger(invoice.receivedMinor) && invoice.receivedMinor >= 0 && invoice.receivedMinor <= total
+      ? invoice.receivedMinor : legacyPaid ? total : 0;
+    const balance = total - received;
+    const status = !balance && (total || legacyPaid) ? "paid" : received ? "part-paid" : "unpaid";
+    const label = { paid: "Paid", "part-paid": "Part-paid", unpaid: "Unpaid" }[status];
+    return { total, received, balance, label, status };
   }
 
-  function setInvoicePaid(id, paid) {
-    const invoice = state.invoices.find((item) => item.id === id);
-    if (!invoice) return;
+  function invoiceIsPaid(invoice) {
+    return invoiceReceipt(invoice).status === "paid";
+  }
 
-    state.invoices = state.invoices.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            status: paid ? "paid" : "unpaid",
-            paidAt: paid ? item.paidAt || todayIso() : "",
-          }
-        : item
-    );
-    if (!saveState()) return;
+  function invoiceExportLabel(invoice) {
+    const { received, balance } = invoiceReceipt(invoice);
+    return received ? `INVOICE TOTAL   /   Received ${plainMoney(received / 100, invoice.currency)}   /   Due ${plainMoney(balance / 100, invoice.currency)}` : "TOTAL AMOUNT DUE";
+  }
+
+  let receiptInvoice;
+  function openReceipt(invoice) {
+    receiptInvoice = invoice;
+    const { received, total } = invoiceReceipt(invoice);
+    field("receiptInvoice").textContent = `Invoice ${invoice.number} · ${invoiceCompanyName(invoice)} · ${money(invoice.total, invoice.currency)}`;
+    field("receivedTotal").max = (total / 100).toFixed(2);
+    field("receivedTotal").value = (received / 100).toFixed(2);
+    previewReceipt();
+    field("receiptDialog").showModal();
+    field("receivedTotal").select();
+  }
+
+  function previewReceipt() {
+    const input = field("receivedTotal");
+    const { total } = invoiceReceipt(receiptInvoice);
+    const balance = total - Math.round(input.valueAsNumber * 100);
+    field("remainingTotal").textContent = input.validity.valid
+      ? `${money(balance / 100, receiptInvoice.currency)} remaining`
+      : "Enter an amount from zero to the invoice total.";
+  }
+
+  function setReceived(invoice, amount) {
+    const { received, total } = invoiceReceipt(invoice);
+    if (!state.invoices.includes(invoice) || !Number.isSafeInteger(amount) || amount < 0 || amount > total) return;
+    if (received === amount) return field("receiptDialog").close();
+    invoice.receivedMinor = amount;
+    invoice.status = invoiceReceipt(invoice).status;
+    invoice.paidAt = invoice.status === "paid" ? todayIso() : "";
+    (invoice.receiptChanges ??= []).push({ before: received, after: amount, at: new Date().toISOString() });
+    if (!saveState()) {
+      receiptInvoice = state.invoices.find(item => item.id === invoice.id);
+      return;
+    }
+    field("receiptDialog").close();
     render();
-    showToast(`Invoice ${invoice.number} marked ${paid ? "paid" : "unpaid"}.`);
+    showToast(`Invoice ${invoice.number} · ${invoiceReceipt(invoice).label}`);
   }
 
   async function returnInvoiceToLog(invoice) {
-    const paidWarning = invoiceIsPaid(invoice) ? "This invoice is marked paid. " : "";
+    const paidWarning = invoiceIsPaid(invoice) ? "This invoice is marked paid. " :
+      invoiceReceipt(invoice).received ? "This invoice is part-paid. " : "";
+    const historyWarning = invoice.receiptChanges?.length ? " The recorded amounts and corrections will also be removed." : "";
     const confirmed = await askAction(
       `Return invoice ${invoice.number} to the log?`,
-      `${paidWarning}This removes it from invoice history and restores its entries to your work log.`,
+      `${paidWarning}This removes it from invoice history and restores its entries to your work log.${historyWarning}`,
       "Return to log", { danger: false }
     );
     if (!confirmed || !state.invoices.includes(invoice)) return;
@@ -3621,7 +3665,7 @@
     doc.setTextColor(...muted);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.text("TOTAL AMOUNT DUE", margin + 18, y + 24);
+    doc.text(invoiceExportLabel(invoice), margin + 18, y + 24, { maxWidth: contentWidth - 150 });
     doc.setTextColor(...tealDark);
     doc.setFontSize(25);
     doc.text(plainMoney(invoice.total, invoice.currency), margin + 18, y + 55);
@@ -3752,7 +3796,7 @@
       docxTable([
         [
           docxCell(
-            [docxParagraph("TOTAL AMOUNT DUE", { bold: true, color: "63716D", size: 18 }), docxParagraph(plainMoney(invoice.total, invoice.currency), { bold: true, color: "0D514A", size: 48 })],
+            [docxParagraph(invoiceExportLabel(invoice), { bold: true, color: "63716D", size: 18 }), docxParagraph(plainMoney(invoice.total, invoice.currency), { bold: true, color: "0D514A", size: 48 })],
             4700,
             { shading: "E6F5EF", borderColor: "B6D6CE" }
           ),
@@ -4391,6 +4435,7 @@
   }
 
   function applyRemoteState(remoteState) {
+    field("receiptDialog").close();
     if (field("eventSheet").open) field("eventSheet").close();
     if (field("owedEditor").open || field("moneyOwedDetail").open) {
       field("owedEditor").close();
@@ -4848,6 +4893,12 @@
     els.invoiceRate.addEventListener("click", openRateSettings);
     els.cancelEdit.addEventListener("click", () => els.shiftDialog.close());
     els.deleteShift.addEventListener("click", () => deleteEntry(els.entryId.value));
+    field("receivedTotal").oninput = previewReceipt;
+    field("closeReceipt").onclick = () => field("receiptDialog").close();
+    field("receiptForm").onsubmit = event => {
+      event.preventDefault();
+      if (field("receiptDialog").open) setReceived(receiptInvoice, Math.round(field("receivedTotal").valueAsNumber * 100));
+    };
     els.invoiceFilter.addEventListener("change", () => { renderHistory(); refreshIcons(); });
     field("billShifts").onchange = event => {
       const entry = invoiceCandidates[Number(event.target.value)];

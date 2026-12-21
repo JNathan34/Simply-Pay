@@ -2473,3 +2473,6 @@ dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--s
 
 #shiftDialog .form-grid, #invoiceDialog .form-grid { gap:12px; }
 #shiftDialog .review { margin:0; }
+
+.invoice-actions [data-action=receipt] { min-height:44px; }
+#receiptInvoice { overflow-wrap:anywhere; }

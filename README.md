@@ -26,7 +26,19 @@ Choose the product name at the top to switch between tools. The settings button 
 
 Shift Logger and Debt Tracker save to your browser. Google sign-in is available if you want to sync across devices.
 
-In Debt Tracker, select a person and enter the payment amount. Simply Pay clears an item with that exact remaining balance first. Otherwise it pays the smallest balances first, using entry order for ties. Each part appears separately in payment history. You can also choose a specific item.
+In Debt Tracker, select a person and enter the payment amount. Simply Pay clears an item with that exact remaining balance first. Otherwise it pays the smallest balances first, using entry order for ties. Allocations share a transaction ID and appear together in payment history. Corrections record previous values while the person’s record exists. You can also choose a specific item.
+
+## Recording and correcting work
+
+The selection preview is a draft. Only finalising it creates an invoice and removes the checked entries. Closing it discards the selection. Rates are captured per shift. Older unpriced work uses the configured rate until a rate is recorded. The original invoice total, work, number and business details stay fixed when recording money received.
+
+Use **Amount received** for the total received to date. An invoice has a single cumulative `receivedMinor` amount in whole minor units, bounded by zero and the original total. Zero is unpaid, the full amount is paid and intermediate amounts are part-paid. Existing paid invoices without this field count as fully received. Corrections replace the cumulative figure and record the old and new amounts in `receiptChanges`. Undoing a full settlement restores the preceding amount. Exporting never changes receipt status.
+
+## Storage and recovery
+
+Use one device at a time. Browser writes replace `hoursLogApp.v1`. Account sync accepts newer whole snapshots, including equal timestamps. Independent edits can overwrite one another. Drive app data is another snapshot, not a versioned backup. The previous browser key is a migration fallback. No general backup import is provided.
+
+Before rolling back, preserve the most recent private snapshot separately. Never commit it. A previous Pages deployment restores code only. Old clients can discard newer split and payment metadata when they save. Prefer a forward fix that keeps the current readers. Check offline launch and totals on a disposable copy before reopening writes.
 
 ## Run locally
 
@@ -55,6 +67,10 @@ node --test tests/invoice-days.cjs
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node --test tests/*.cjs
+
+# In PowerShell, also verify actual PDF and Word files using the app’s pinned CDN tools
+$env:TEST_EXPORTS = '1'
+node --test tests/workflows.cjs
 ```
 
 The first command checks invoice calculations. The full suite uses sample data and mocked responses to test Shift Logger, Debt Tracker, Dots and PlexPoint billing.

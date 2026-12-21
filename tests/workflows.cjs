@@ -72,16 +72,7 @@ test("range, individual exclusions, finalisation and refresh preserve the other 
   if (process.env.TEST_EXPORTS) {
     await page.click("[data-work-view=history]");
     await page.click(".invoice-row summary");
-    for (const type of ["pdf","word"]) {
-      const download = page.waitForEvent("download",{timeout:20000});
-      await page.click("[data-action=download-" + type + "]");
-      const bytes = fs.readFileSync(await (await download).path());
-      const text = type === "pdf" ? bytes.toString("latin1") : await page.evaluate(async base64 => {
-        const zip = await window.JSZip.loadAsync(base64,{base64:true});
-        return zip.file("word/document.xml").async("text");
-      },bytes.toString("base64"));
-      assert(text.includes("£80.00") && text.includes("Sample Studio"),type);
-    }
+    await verifyExports(page,["£80.00","Sample Studio"]);
     assert.deepEqual(await read(page),after);
   }
 });
@@ -126,4 +117,63 @@ test("clock entry, explicit overnight, batch weekdays and a saved company rate",
   await page.reload();
   assert.equal(await page.textContent("#summaryTotal"),"£360.00");
   assert.deepEqual((await read(page)).entries,work);
+});
+
+async function verifyExports(page,expected) {
+  for (const type of ["pdf","word"]) {
+    const download = page.waitForEvent("download",{timeout:20000});
+    await page.click("[data-action=download-" + type + "]");
+    const bytes = fs.readFileSync(await (await download).path());
+    const text = type === "pdf" ? bytes.toString("latin1") : await page.evaluate(async base64 => {
+      const zip = await window.JSZip.loadAsync(base64,{base64:true});
+      return zip.file("word/document.xml").async("text");
+    },bytes.toString("base64"));
+    assert(expected.every(value => text.includes(value)),type);
+  }
+}
+
+test("cumulative received amount is bounded, survives refresh and preserves the final invoice", async t => {
+  const page = await workPage(t,shifts.slice(0,2));
+  await page.click("#newInvoice");
+  await page.click("#cancelInvoice");
+  assert.equal((await read(page)).invoices.length,0);
+  await page.click("#newInvoice");
+  await page.click("#createInvoice");
+  const original = (await read(page)).invoices[0];
+  const open = async () => {
+    await page.click(".invoice-row summary");
+    await page.click("[data-action=receipt]");
+  };
+  await open();
+  await page.fill("#receivedTotal","60.01");
+  await page.click("#saveReceipt");
+  assert(await page.isVisible("#receiptDialog"));
+  await page.fill("#receivedTotal","20.25");
+  assert.match(await page.textContent("#remainingTotal"),/£39.75/);
+  await page.locator("#receiptForm").evaluate(form=>{form.requestSubmit();form.requestSubmit();});
+  await page.reload();
+  await page.click("[data-work-view=history]");
+  await page.selectOption("#invoiceFilter","part-paid");
+  assert.match(await page.textContent(".invoice-row summary"),/Part-paid/);
+  await page.click(".invoice-row summary");
+  if (process.env.TEST_EXPORTS) await verifyExports(page,["£60.00","£20.25","£39.75"]);
+  const stored=(await read(page)).invoices[0];
+  assert.equal(stored.receivedMinor,2025);
+  assert.equal(stored.receiptChanges.length,1);
+  await page.click("[data-action=receipt]");
+  await page.fill("#receivedTotal","15");
+  await page.click("#saveReceipt");
+  await page.click(".invoice-row summary");
+  await page.click("[data-action=mark-paid]");
+  await page.selectOption("#invoiceFilter","paid");
+  await page.click(".invoice-row summary");
+  await page.click("[data-action=mark-unpaid]");
+  const final=await read(page);
+  assert.equal(final.invoices.length,1);
+  assert.equal(final.invoices[0].id,original.id);
+  assert.equal(final.invoices[0].number,original.number);
+  assert.deepEqual(final.invoices[0].entries,original.entries);
+  assert.equal(final.invoices[0].total,60);
+  assert.equal(final.invoices[0].receivedMinor,1500);
+  assert.equal(final.invoices[0].status,"part-paid");
 });

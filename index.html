@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=90" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=90" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=91" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=91" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=47" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=48" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -321,6 +321,7 @@
               <select id="invoiceFilter" aria-label="Filter invoices">
                 <option value="all">All invoices</option>
                 <option value="unpaid">Unpaid</option>
+                <option value="part-paid">Part-paid</option>
                 <option value="paid">Paid</option>
               </select>
             </div>
@@ -331,9 +332,23 @@
           </section>
           </section>
 
+          <dialog class="work-dialog" id="receiptDialog" aria-labelledby="receiptTitle">
+            <header class="dialog-heading">
+              <h2 id="receiptTitle">Amount received</h2>
+              <button type="button" id="closeReceipt" class="close-work" aria-label="Close receipt">×</button>
+            </header>
+            <form class="form-grid" id="receiptForm">
+              <p id="receiptInvoice"></p>
+              <label>Total received to date<input type="number" id="receivedTotal" inputmode="decimal" step="0.01" min="0" required></label>
+              <small>Include earlier payments. This replaces the previous total.</small>
+              <div id="remainingTotal" class="review" role="status"></div>
+              <button class="primary-button" id="saveReceipt">Save amount</button>
+            </form>
+          </dialog>
+
           <dialog class="work-dialog" id="invoiceDialog" aria-labelledby="invoiceTitle">
             <header class="dialog-heading">
-              <h2 id="invoiceTitle">Create invoice</h2>
+              <h2 id="invoiceTitle">Draft invoice</h2>
               <button class="close-work" id="cancelInvoice" type="button" aria-label="Close invoice form">×</button>
             </header>
             <form id="invoiceForm" class="form-grid">
