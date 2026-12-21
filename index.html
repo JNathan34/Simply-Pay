@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=87" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=87" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=88" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=88" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=44" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=45" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -207,6 +207,7 @@
                 <span>Charge type</span>
                 <select id="chargeType">
                   <option value="hours">Hours</option>
+                  <option value="clock">Start and end times</option>
                   <option value="fixed">Fixed amount</option>
                 </select>
               </label>
@@ -214,7 +215,7 @@
               <label id="hoursWorkedLabel">
                 <span>Hours worked</span>
                 <span class="field-shell suffix-field">
-                  <input id="hoursWorked" type="number" min="0.25" placeholder="0" step="0.25" inputmode="decimal" />
+                  <input id="hoursWorked" type="number" min="0.001" placeholder="0" step="any" inputmode="decimal" />
                   <span class="field-affix">hrs</span>
                 </span>
               </label>
@@ -227,6 +228,23 @@
                 </span>
               </label>
 
+              <div id="shiftTimes" hidden>
+                <div class="two-column">
+                  <label>Start<input type="time" id="shiftStart" required></label>
+                  <label>End<input type="time" id="shiftEnd" required></label>
+                </div>
+                <label class="check-row"><input type="checkbox" id="overnight">Ends the following day</label>
+                <label>Unpaid break in minutes (optional)<input type="number" min="0" step="1" inputmode="numeric" id="breakMinutes"></label>
+              </div>
+              <div id="shiftPricing">
+                <label>Hourly rate<input type="number" min="0.01" step="0.01" inputmode="decimal" id="shiftRate" placeholder="Set before invoicing"></label>
+                <label class="check-row"><input type="checkbox" id="rememberRate">Use this rate for future shifts at this company</label>
+              </div>
+              <details id="multiShift">
+                <summary>Also log this shift on other days</summary>
+                <div class="pick-list" id="weekDays"></div>
+              </details>
+              <div class="review" id="shiftPreview" role="status"></div>
               <button class="primary-button" id="saveEntry" type="submit">Add to log</button>
               <button class="quiet-action danger-text hidden" id="deleteShift" type="button"><i data-lucide="trash-2" aria-hidden="true"></i>Delete entry</button>
             </form>
@@ -235,7 +253,8 @@
           <section class="product-panel shift-panel" aria-label="Work and invoices">
             <div class="shift-toolbar">
               <div class="view-switch" role="group" aria-label="Shift Logger views">
-                <button type="button" data-work-view="log" aria-pressed="true"><i data-lucide="list" aria-hidden="true"></i>Work log</button>
+                <button type="button" data-work-view="log" aria-pressed="true"><i data-lucide="list" aria-hidden="true"></i>Unbilled</button>
+                <button type="button" data-work-view="week" aria-pressed="false">This week</button>
                 <button type="button" data-work-view="calendar" aria-pressed="false"><i data-lucide="calendar-days" aria-hidden="true"></i>Calendar</button>
                 <button type="button" data-work-view="history" aria-pressed="false"><i data-lucide="files" aria-hidden="true"></i>Invoices <span id="summaryInvoices"></span></button>
               </div>
@@ -253,6 +272,11 @@
               <h2>Your work log is clear</h2>
               <p>Log hours or a fixed charge to start your next invoice.</p>
             </div>
+          </section>
+
+          <section class="hidden" data-work-panel="week" aria-label="This week">
+            <div id="weekSummary" class="review"></div>
+            <div id="weekList"></div>
           </section>
 
           <section class="calendar-panel hidden" data-work-panel="calendar" aria-label="Work calendar">

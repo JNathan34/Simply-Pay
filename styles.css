@@ -2453,3 +2453,14 @@ dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--s
 #billShifts label + label { border-top:1px solid var(--line); }
 #billShifts label:has(:checked) { color:var(--teal-dark); }
 .work-dialog .two-column > *, .work-dialog input { min-width:0; max-width:100%; }
+
+#weekList button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:14px 0; text-align:left; background:none; color:var(--teal-dark); font-weight:600; }
+#weekList button + button { border-top:1px solid var(--line); }
+#weekList span { color:var(--ink); max-width:70%; overflow-wrap:anywhere; }
+#weekList small { display:block; white-space:pre-line; color:var(--muted); font-weight:400; line-height:1.5; }
+#shiftDialog .check-row { display:flex; font-size:.9rem; }
+#shiftDialog input[type=time] { appearance:none; }
+@media(max-width:720px) {
+  .shift-toolbar .view-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .shift-toolbar .view-switch button { justify-content:center; min-height:44px; white-space:normal; }
+}

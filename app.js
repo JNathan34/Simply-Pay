@@ -524,7 +524,10 @@
   }
 
   function entryAmount(entry, rate = hourlyRate()) {
-    return entryIsFixed(entry) ? roundMoney(entry?.fixedAmount) : roundMoney(entryHours(entry) * rate);
+    if (entryIsFixed(entry)) return roundMoney(entry.fixedAmount);
+    const unitRate = asNumber(entry?.hourlyRate) || rate;
+    if (entry?.timing) return Math.round(entry.timing.minutes * Math.round(unitRate * 100) / 60) / 100;
+    return roundMoney(entryHours(entry) * unitRate);
   }
 
   function entryQuantityLabel(entry) {
@@ -532,7 +535,7 @@
   }
 
   function entriesNeedHourlyRate(entries) {
-    return entries.some((entry) => !entryIsFixed(entry));
+    return entries.some((entry) => !entryIsFixed(entry) && !asNumber(entry.hourlyRate));
   }
 
   function entriesHours(entries) {
@@ -1008,12 +1011,18 @@
 
   function updateChargeTypeControls() {
     const fixed = els.chargeType.value === "fixed";
-    els.hoursWorkedLabel.classList.toggle("hidden", fixed);
+    const clock = els.chargeType.value === "clock";
+    field("shiftTimes").hidden = !clock;
+    field("shiftPricing").hidden = fixed;
+    for (const input of field("shiftTimes").querySelectorAll("input")) input.disabled = !clock;
+    field("shiftRate").disabled = fixed;
+    els.hoursWorkedLabel.classList.toggle("hidden", fixed || clock);
     els.fixedAmountLabel.classList.toggle("hidden", !fixed);
-    els.hoursWorked.disabled = fixed;
+    els.hoursWorked.disabled = fixed || clock;
     els.fixedAmount.disabled = !fixed;
     els.hoursWorked.required = !fixed;
     els.fixedAmount.required = fixed;
+    previewShift();
   }
 
   function syncSettingsFromForm(event) {
@@ -1043,32 +1052,102 @@
     renderSummary();
   }
 
+  function weekDates(iso) {
+    const monday = parseIsoDate(iso);
+    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(monday);
+      date.setDate(date.getDate() + index);
+      return toIsoDate(date);
+    });
+  }
+
+  function shiftDates() {
+    return [els.workDate.value, ...Array.from(field("weekDays").querySelectorAll("input:checked"), box => box.value)];
+  }
+
+  function updateShiftDates() {
+    field("multiShift").hidden = Boolean(els.entryId.value);
+    field("weekDays").innerHTML = els.entryId.value ? "" : weekDates(els.workDate.value)
+      .filter(date => date !== els.workDate.value)
+      .map(date => `<label><input type="checkbox" value="${date}">${shortWeekday(parseIsoDate(date))} · ${formatShortDate(date)}</label>`).join("");
+    previewShift();
+  }
+
+  function setShiftRate(entry) {
+    const preset = state.settings.companyRates?.find(item => sameCompanyName(item.company, els.entryCompany.value));
+    field("shiftRate").value = entry?.hourlyRate || (entry ? hourlyRate() : preset?.rate || hourlyRate()) || "";
+    field("rememberRate").checked = false;
+  }
+
+  function prepareShift(entry) {
+    const timing = entry?.timing;
+    field("shiftStart").value = timing?.start || "";
+    field("shiftEnd").value = timing?.end || "";
+    field("overnight").checked = Boolean(timing?.overnight);
+    field("breakMinutes").value = timing?.unpaid || "";
+    if (timing) els.chargeType.value = "clock";
+    setShiftRate(entry);
+    field("multiShift").open = false;
+    updateShiftDates();
+    updateChargeTypeControls();
+  }
+
+  function previewShift() {
+    const preview = field("shiftPreview");
+    const fail = text => {
+      preview.textContent = text;
+      els.saveEntry.disabled = true;
+      return null;
+    };
+    const fixed = els.chargeType.value === "fixed";
+    let timing, hours = fixed ? 0 : asNumber(els.hoursWorked.value);
+    if (els.chargeType.value === "clock") {
+      const start = field("shiftStart").value, end = field("shiftEnd").value;
+      const overnight = field("overnight").checked, unpaid = asNumber(field("breakMinutes").value);
+      if (!start || !end) return fail("Enter start and end times.");
+      const duration = (field("shiftEnd").valueAsNumber - field("shiftStart").valueAsNumber) / 60000;
+      if (duration <= 0 && !overnight) return fail("Confirm that the shift ends the following day.");
+      if (duration > 0 && overnight) return fail("Check the dates. Enter shifts over 24 hours separately.");
+      const minutes = duration + (overnight ? 1440 : 0) - unpaid;
+      if (!Number.isInteger(unpaid) || unpaid < 0 || minutes <= 0) return fail("Check the unpaid break.");
+      timing = { start, end, overnight, unpaid, minutes };
+      hours = minutes / 60;
+    }
+    const fixedAmount = fixed ? roundMoney(els.fixedAmount.value) : 0;
+    if (fixed ? fixedAmount <= 0 : hours <= 0) return fail(fixed ? "Enter a fixed charge." : "Enter billable hours.");
+    if (!fixed && (!field("shiftRate").validity.valid || (!field("shiftRate").value && (hourlyRate() || field("rememberRate").checked))))
+      return fail("Enter the hourly rate for this work.");
+    const rate = fixed ? 0 : roundMoney(field("shiftRate").value);
+    const values = { chargeType: fixed ? "fixed" : "hours", fixedAmount, hours, timing, hourlyRate: rate || undefined };
+    const count = shiftDates().length;
+    const time = timing ? `${Math.floor(timing.minutes / 60)}h ${timing.minutes % 60}m` : entryQuantityLabel(values);
+    const total = fixed || rate ? money(entryAmount(values) * count) : "Rate needed before invoicing";
+    preview.textContent = `${count > 1 ? count + " shifts × " : ""}${time} · ${total}`;
+    els.saveEntry.disabled = false;
+    return values;
+  }
+
   function submitEntry(event) {
     event.preventDefault();
 
-    const chargeType = els.chargeType.value === "fixed" ? "fixed" : "hours";
-    const hours = chargeType === "hours" ? asNumber(els.hoursWorked.value) : 0;
-    const fixedAmount = chargeType === "fixed" ? roundMoney(els.fixedAmount.value) : 0;
-
-    if (chargeType === "hours" && hours <= 0) {
-      showToast("Enter hours greater than zero.");
-      return;
-    }
-    if (chargeType === "fixed" && fixedAmount <= 0) {
-      showToast("Enter a fixed amount greater than zero.");
-      return;
-    }
-
+    if (!els.shiftDialog.open) return;
+    const values = previewShift();
+    if (!values) return;
+    const dates = shiftDates();
+    const editing = Boolean(els.entryId.value);
     const entry = {
       id: els.entryId.value || uid(),
       date: els.workDate.value || todayIso(),
       company: companyFromList(els.entryCompany.value, state.settings.companies),
       work: els.workDescription.value.trim() || state.settings.defaultWork || "Manual Labour",
-      chargeType,
-      hours,
-      fixedAmount,
+      ...values,
       createdAt: new Date().toISOString(),
     };
+    if (entry.hourlyRate && field("rememberRate").checked) {
+      state.settings.companyRates = (state.settings.companyRates || []).filter(item => !sameCompanyName(item.company, entry.company));
+      state.settings.companyRates.push({ company: entry.company, rate: entry.hourlyRate });
+    }
     state.settings.defaultCompany = entry.company;
     selectedCalendarDate = entry.date;
     calendarMonthDate = startOfMonthDate(entry.date);
@@ -1077,16 +1156,14 @@
       const existing = state.entries.find((item) => item.id === entry.id);
       entry.createdAt = existing?.createdAt || entry.createdAt;
       state.entries = state.entries.map((item) => (item.id === entry.id ? entry : item));
-      showToast("Work day updated.");
     } else {
-      state.entries.push(entry);
-      showToast("Work day added.");
+      for (const date of dates) state.entries.push({ ...entry, id: uid(), date });
     }
-
+    if (!saveState()) return;
+    showToast(editing ? "Shift updated locally." : dates.length === 1 ? "Shift saved locally." : `${dates.length} shifts saved locally.`);
     els.shiftDialog.close();
     if (document.querySelector('[data-work-view="history"]').getAttribute("aria-pressed") === "true") selectWorkView("log");
     resetEntryForm();
-    saveState();
     render();
   }
 
@@ -1116,12 +1193,12 @@
     els.chargeType.value = entryIsFixed(entry) ? "fixed" : "hours";
     els.hoursWorked.value = entryIsFixed(entry) ? "" : entryHours(entry);
     els.fixedAmount.value = entryIsFixed(entry) ? entry.fixedAmount : "";
-    updateChargeTypeControls();
+    prepareShift(entry);
     els.entryFormTitle.textContent = "Edit shift";
     els.saveEntry.textContent = "Save changes";
     els.deleteShift.classList.remove("hidden");
     els.shiftDialog.showModal();
-    (entryIsFixed(entry) ? els.fixedAmount : els.hoursWorked).focus();
+    (entry.timing ? field("shiftStart") : entryIsFixed(entry) ? els.fixedAmount : els.hoursWorked).focus();
   }
 
   async function deleteEntry(id) {
@@ -1464,6 +1541,7 @@
     renderCompanyControls();
     renderSummary();
     renderLog();
+    renderWeek();
     renderHistory();
     renderCalendar();
     renderAccount();
@@ -2238,14 +2316,17 @@
     els.chargeType.value = last.chargeType;
     els.hoursWorked.value = entryIsFixed(last) ? "" : entryHours(last);
     els.fixedAmount.value = entryIsFixed(last) ? last.fixedAmount : "";
-    updateChargeTypeControls();
-    (entryIsFixed(last) ? els.fixedAmount : els.hoursWorked).focus();
+    prepareShift(last);
+    (last.timing ? field("shiftStart") : entryIsFixed(last) ? els.fixedAmount : els.hoursWorked).focus();
   }
 
   function startShift(date = todayIso()) {
     resetEntryForm();
     els.workDate.value = date;
-    field("repeatShift").hidden = !lastShift();
+    const recent = lastShift();
+    field("repeatShift").hidden = !recent;
+    if (recent?.work && sameCompanyName(entryCompanyName(recent), els.entryCompany.value)) els.workDescription.value = recent.work;
+    prepareShift();
     els.shiftDialog.showModal();
     els.hoursWorked.focus();
   }
@@ -2282,6 +2363,18 @@
     els.invoiceNumber.value = state.settings.nextInvoiceNumber || "1";
   }
 
+  function renderWeek() {
+    const dates = weekDates(todayIso());
+    const work = calendarWorkItems().filter(entry => dates.includes(entry.date));
+    field("weekSummary").textContent = `${work.length} shifts · ${billingSummary(work)} · ${work.filter(entry => !entry.billed).length} unbilled`;
+    field("weekList").innerHTML = dates.map(date => {
+      const day = work.filter(entry => entry.date === date);
+      const label = day.map(entry => `${entry.company} · ${entryQuantityLabel(entry)} · ${entry.billed ? entry.source : "Unbilled"}`).join("\n");
+      return `<button type="button" data-week-day="${date}"><span>${shortWeekday(parseIsoDate(date))} · ${formatShortDate(date)}
+        <small>${escapeHtml(label)}</small></span>Log shift</button>`;
+    }).join("");
+  }
+
   function renderLog() {
     const entries = sortedEntries(state.entries).reverse();
     els.logCount.textContent = entries.length + (entries.length === 1 ? " entry" : " entries");
@@ -2292,7 +2385,7 @@
       const month = date.toLocaleDateString(undefined, { month: "short" });
       const day = date.toLocaleDateString(undefined, { weekday: "short" }) + (date.getFullYear() === new Date().getFullYear() ? "" : " " + date.getFullYear());
       const company = entryCompanyName(entry);
-      const amount = !entryIsFixed(entry) && !hourlyRate() ? "Rate needed" : money(entryAmount(entry));
+      const amount = !entryIsFixed(entry) && !entry.hourlyRate && !hourlyRate() ? "Rate needed" : money(entryAmount(entry));
       return `<button class="shift-row" type="button" data-action="edit-entry" data-id="${escapeHtml(entry.id)}" aria-haspopup="dialog">
         <span class="shift-date"><small>${escapeHtml(month)}</small>${date.getDate()}</span>
         <span class="shift-copy"><strong>${escapeHtml(entry.work || "Manual Labour")}</strong>
@@ -3340,6 +3433,7 @@
     const restoredEntries = sortedEntries(invoice.entries).map((entry) => ({
       ...entry,
       id: uid(),
+      hourlyRate: entryIsFixed(entry) ? undefined : entry.hourlyRate || invoice.rate,
       restoredFromInvoice: invoice.id,
       restoredAt: new Date().toISOString(),
     }));
@@ -4235,6 +4329,10 @@
   }
 
   function applyRemoteState(remoteState) {
+    if (els.shiftDialog.open) {
+      els.shiftDialog.close();
+      showToast("Records changed. Review the updated log before adding work.");
+    }
     if (els.invoiceDialog.open) {
       els.invoiceDialog.close();
       showToast("Records changed. Reopen the invoice to review the updated shifts.");
@@ -4655,17 +4753,28 @@
 
   function bindEvents() {
     els.entryForm.addEventListener("submit", submitEntry);
+    els.entryForm.addEventListener("input", previewShift);
+    els.workDate.addEventListener("change", updateShiftDates);
+    els.entryCompany.addEventListener("change", () => {
+      setShiftRate();
+      previewShift();
+    });
     els.chargeType.addEventListener("change", updateChargeTypeControls);
     document.querySelectorAll("[data-work-view]").forEach(button =>
       button.addEventListener("click", () => selectWorkView(button.dataset.workView)));
     field("repeatShift").addEventListener("click", repeatShift);
-    field("shiftToday").addEventListener("click", () => { els.workDate.value = todayIso(); });
+    field("shiftToday").addEventListener("click", () => { els.workDate.value = todayIso(); updateShiftDates(); });
     field("shiftYesterday").addEventListener("click", () => {
       const date = new Date();
       date.setDate(date.getDate() - 1);
       els.workDate.value = toIsoDate(date);
+      updateShiftDates();
     });
     els.newShift.addEventListener("click", () => startShift());
+    field("weekList").onclick = event => {
+      const day = event.target.closest("[data-week-day]");
+      if (day) startShift(day.dataset.weekDay);
+    };
     els.logSelectedDate.addEventListener("click", () => startShift(selectedCalendarDate));
     els.editRate.addEventListener("click", openRateSettings);
     els.invoiceRate.addEventListener("click", openRateSettings);
@@ -4705,6 +4814,17 @@
       state.settings.darkMode = els.darkMode.checked;
       applyTheme();
       saveState();
+    });
+    els.defaultRate.addEventListener("focus", () => {
+      els.defaultRate.dataset.previous = String(hourlyRate());
+    });
+    els.defaultRate.addEventListener("change", () => {
+      // Only lock an unpriced entry when a complete rate has been entered.
+      const rate = asNumber(els.defaultRate.dataset.previous) || hourlyRate();
+      if (!rate || !els.defaultRate.validity.valid || !entriesNeedHourlyRate(state.entries)) return;
+      for (const entry of state.entries) if (!entryIsFixed(entry) && !entry.hourlyRate) entry.hourlyRate = rate;
+      saveState();
+      render();
     });
     els.settingsForm.addEventListener("input", syncSettingsFromForm);
     els.settingsForm.addEventListener("change", syncSettingsFromForm);

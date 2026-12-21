@@ -85,3 +85,45 @@ test("range, individual exclusions, finalisation and refresh preserve the other 
     assert.deepEqual(await read(page),after);
   }
 });
+
+test("clock entry, explicit overnight, batch weekdays and a saved company rate", async t => {
+  const page = await workPage(t, []);
+  await page.click("[data-work-view=week]");
+  await page.locator("[data-week-day]").first().click();
+  await page.fill("#workDescription", "Evening cover");
+  await page.selectOption("#chargeType","clock");
+  await page.fill("#shiftStart","22:00");
+  await page.fill("#shiftEnd","06:00");
+  assert(await page.isDisabled("#saveEntry"));
+  await page.check("#overnight");
+  await page.fill("#breakMinutes","480");
+  assert(await page.isDisabled("#saveEntry"));
+  await page.fill("#breakMinutes","30");
+  await page.fill("#shiftRate","24");
+  await page.check("#rememberRate");
+  await page.click("#multiShift summary");
+  await page.locator("#weekDays input").first().check();
+  assert.match(await page.textContent("#shiftPreview"), /7h 30m · £360.00/);
+  await fits(page);
+  await page.click("#saveEntry");
+  await page.reload();
+  const work = (await read(page)).entries;
+  assert.equal(work.length,2);
+  assert.notEqual(work[0].date,work[1].date);
+  assert(work.every(e=>e.hourlyRate===24 && e.hours===7.5 && e.timing.unpaid===30));
+  await page.click("#newShift");
+  assert.equal(await page.inputValue("#shiftRate"),"24");
+  assert.equal(await page.inputValue("#workDescription"),"Evening cover");
+  await page.selectOption("#entryCompany","South");
+  assert.equal(await page.inputValue("#shiftRate"),"20");
+  await page.click("#repeatShift");
+  assert.equal(await page.inputValue("#shiftStart"),"22:00");
+  assert(await page.isChecked("#overnight"));
+  await page.click("#cancelEdit");
+  await page.click("#editRate");
+  await page.fill("#defaultRate","50");
+  await page.click("#settingsDone");
+  await page.reload();
+  assert.equal(await page.textContent("#summaryTotal"),"£360.00");
+  assert.deepEqual((await read(page)).entries,work);
+});
