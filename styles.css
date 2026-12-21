@@ -1112,28 +1112,22 @@ body:has(.settings-menu[open], .action-dialog[open]) { overflow: hidden; }
 }
 .settings-menu {
   container: settings / inline-size;
-  --inset: 26px;
-  --header-fill: linear-gradient(116deg, #182855, #283e88 57%, #4866ca);
-  --header-accent: #bcdcff;
-  width: min(752px, 100% - 40px);
+  --inset: 22px;
+  --section-pad: 20px;
+  --section-gap: 14px;
+  width: min(784px, 100% - 40px);
   overflow: hidden;
+  background: var(--bg);
+  border-radius: 24px;
 }
-body[data-product="money-owed"] .settings-menu {
-  width: min(516px, 100% - 32px);
-  --header-fill: linear-gradient(113deg, #073f3b 12%, #075951 65%, #137769);
-  --header-accent: #b2f4db;
-}
-body[data-product="plexpoint"] .settings-menu {
-  --header-fill: linear-gradient(115deg, #172035, #29344a 58%, #594433);
-  --header-accent: #ffda96;
-}
+body[data-product="money-owed"] .settings-menu { width: min(528px, 100% - 32px); }
 .settings-menu[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-height: 491px) {
-  .settings-menu:has(.settings-nav:not(.hidden)) { height: 650px; }
+  .settings-menu:has(.settings-nav:not(.hidden)) { height: 684px; }
 }
 .settings-header, .settings-footer, .settings-row, .settings-option, .plexpoint-import-footer {
   display: flex;
@@ -1141,28 +1135,25 @@ body[data-product="plexpoint"] .settings-menu {
   justify-content: space-between;
   gap: 12px;
 }
+/* Keep the same identity visible when switching products and opening Settings. */
+.settings-header, .settings-footer { background: var(--surface); }
 .settings-header {
-  position: relative;
-  isolation: isolate;
-  padding: 20px var(--inset);
-  color: #fff;
-  background: var(--header-fill);
+  padding: 18px var(--inset);
+  border-bottom: 1px solid var(--line);
 }
-.settings-header::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: var(--header-accent);
-  mask: url("icons/owed-lines.svg") right center / 75% 100% no-repeat;
+.settings-header > div { flex: 1; min-width: 0; }
+#settingsLogo { flex: none; border-radius: 13px; }
+#settingsEyebrow { margin: 3px 0 0; color: var(--muted); font-size: .875rem; font-weight: 550; }
+.settings-header h2 { font-size: 1.42rem; line-height: 1.1; letter-spacing: -.035em; }
+#closeSettings {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px;
+  background: var(--bg); color: var(--muted); border-radius: 50%;
 }
-.settings-header .eyebrow { font-size: .72rem; letter-spacing: .1em; color: var(--header-accent); margin: 0 0 3px; }
-.settings-header h2 { font-size: 1.62rem; line-height: 1.2; letter-spacing: -.035em; }
-.settings-header .close-work { background: #ffffff1a; color: white; border: 1px solid #ffffff38; }
-.settings-header .close-work:hover { background: #ffffff30; }
+#closeSettings svg { width: 20px; height: 20px; }
+#closeSettings:hover { background: var(--mint); color: var(--teal-dark); }
 .settings-body {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 198px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
@@ -1170,9 +1161,9 @@ body[data-product="plexpoint"] .settings-menu {
 .settings-nav {
   display: flex;
   flex-direction: column;
-  padding: 22px 12px;
+  padding: var(--inset) 14px;
   gap: 6px;
-  background: var(--bg);
+  background: var(--surface);
   border-right: 1px solid var(--line);
   overflow: auto;
 }
@@ -1187,14 +1178,15 @@ body[data-product="plexpoint"] .settings-menu {
   cursor: pointer;
 }
 .settings-nav button {
-  padding: 12px 14px;
+  padding: 14px;
   color: var(--muted);
   background: transparent;
   border-radius: 12px;
   text-align: left;
 }
 .settings-nav button:hover { background: var(--ghost-hover); color: var(--teal-dark); }
-.settings-nav button[aria-pressed=true] { background: var(--mint); color: var(--teal-dark); }
+.settings-nav button[aria-pressed=true] { background: var(--mint); color: var(--teal-dark); font-weight: 700; }
+.settings-nav button[aria-pressed=true] svg { color: var(--teal); }
 .settings-nav svg, .toggle-row svg, .settings-search svg { width: 19px; height: 19px; flex: none; }
 .settings-content {
   padding: var(--inset);
@@ -1202,6 +1194,15 @@ body[data-product="plexpoint"] .settings-menu {
   overscroll-behavior: contain;
   scroll-padding-block: var(--inset);
   min-height: 0;
+}
+#settingsForm { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--section-gap); }
+.settings-card:has(> .hidden) { display: none; }
+#settingsForm > .settings-section, #plexpointSettings > .settings-section, .settings-card {
+  padding: var(--section-pad);
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 4px #101e3905;
 }
 .settings-content:focus-visible { outline: 2px solid var(--teal); outline-offset: -3px; }
 .settings-section, .settings-pair, .action-dialog form {
@@ -1220,12 +1221,43 @@ body[data-product="plexpoint"] .settings-menu {
 }
 .settings-section h3.settings-divider { font-size: 1.04rem; }
 .settings-divider { border-top: 1px solid var(--line); padding-top: 18px; }
-.settings-section.settings-divider { margin-top: 20px; }
 .settings-row:has(input) { align-items: end; }
 .settings-row label { flex: 1; }
-.settings-option select { width: auto; flex: none; min-width: 112px; }
+.settings-option select { width: auto; flex: none; min-width: 94px; }
+#settingsForm #debtCurrencySettings { gap: 0; padding-block: 0; }
+#debtCurrencySettings .settings-option { width: 100%; padding: 16px 0; margin: 0; gap: 12px; }
+#debtCurrencySettings .settings-option + .settings-option { border-top: 1px solid var(--line); }
+#debtCurrencySettings .settings-option > span:first-of-type {
+  flex: 1; color: var(--ink); font-size: .96rem; font-weight: 650;
+}
+.settings-menu .option-icon, .settings-menu .account-avatar {
+  width: 38px; height: 38px; flex: none; border-radius: 12px;
+  background: var(--mint); color: var(--teal-dark);
+}
+.settings-menu .option-icon { padding: 9px; }
+.settings-menu .account-avatar svg { width: 19px; height: 19px; }
+#debtCurrencySettings .toggle-row .option-icon { color: var(--gold); background: var(--gold-soft); }
+.connection-row { display: flex; gap: 12px; align-items: center; }
+.connection-row > div { min-width: 0; }
+.connection-row h3, .account-card strong { font-size: .98rem; font-weight: 650; letter-spacing: -.01em; }
+.connection-row h3 { margin-bottom: 3px; }
+.settings-menu .connection-row .option-icon { color: #6841ad; background: #f0eaff; }
+:root[data-theme="dark"] .connection-row .option-icon { color: #d4c1ff; background: #382952; }
+.sync-caution {
+  display: flex; align-items: flex-start; gap: 9px; padding: 12px;
+  background: var(--bg); border-radius: 12px;
+}
+.sync-caution svg { color: var(--muted); flex: none; width: 17px; height: 17px; margin-top: 2px; }
+.sync-caution .settings-note { font-size: .84rem; }
+.sync-caution strong { color: var(--ink); font-weight: 650; }
+#googleAccountSection { gap: 12px; }
+#googleAccountSection .google-actions { justify-content: center; }
+#googleAccountSection .google-actions button { flex: 1 1 auto; }
 .settings-option small { display: block; margin-top: 4px; }
 .settings-footer { border-top: 1px solid var(--line); padding: 14px var(--inset); }
+.settings-footer .toggle-row { font-weight: 550; }
+.settings-menu #settingsDone { border-radius: 14px; min-width: 116px; }
+:root[data-theme="dark"] .settings-menu input:checked + .toggle-switch::after { background: var(--primary-ink); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .settings-actions button { flex: 1 1 auto; }
 .settings-note, .settings-menu label small, #dotsConsent p, .action-dialog p {
@@ -1250,7 +1282,11 @@ body[data-product="plexpoint"] .settings-menu {
 }
 .settings-menu :is(select, input[type=checkbox]) { cursor: pointer; }
 .settings-menu input::placeholder { color: var(--muted); opacity: 1; }
-.settings-menu .field-affix { background: var(--bg); font-size: .9rem; font-weight: 550; }
+.settings-menu .field-affix { border: none; font-size: .88rem; font-weight: 550; min-width: 32px; }
+.settings-menu .rate-field input { padding-inline: 2px; }
+.settings-menu .rate-field input[type="number"] { appearance: textfield; }
+.settings-menu .rate-field input::-webkit-inner-spin-button { appearance: none; }
+.settings-menu :is(input:not([type=checkbox]), select, .field-shell) { background-color: var(--surface-strong); }
 .settings-menu .field-shell input { border-radius: 0; }
 .settings-menu :is(button, label, input, select), .product-menu-item, .action-dialog button { touch-action: manipulation; }
 :is(.settings-menu, .action-dialog) :is(.icon-only, .icon-button, .primary-button, .secondary-button) {
@@ -1277,7 +1313,6 @@ body[data-product="plexpoint"] .settings-menu {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
-.settings-header .close-work:focus-visible { outline-color: white; }
 .settings-menu .field-shell:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
 .settings-menu .field-shell input:focus-visible { outline: none; }
 .action-dialog { width: min(420px, 100% - 28px); padding: 26px; }
@@ -1289,7 +1324,7 @@ body[data-product="plexpoint"] .settings-menu {
 .settings-menu .toast { position: absolute; bottom: 86px; right: var(--inset); }
 .account-card {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 38px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
 }
@@ -1309,6 +1344,8 @@ body[data-product="plexpoint"] .settings-menu {
 .account-avatar img, .plexpoint-import-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .google-actions { flex-wrap: wrap; }
 .google-button-shell { min-width: 0; max-width: 100%; }
+/* Constrain the previous button while Google refits its fixed width after rotation. */
+.google-button-shell > * { max-width: 100%; }
 .google-button-shell:empty { display: none; }
 #dotsConsent { background: var(--bg); border-radius: 14px; padding: 16px; }
 #dotsConsent p { color: var(--ink); }
@@ -1378,7 +1415,7 @@ body[data-product="plexpoint"] .settings-menu {
   width: 44px;
   height: 26px;
   border-radius: 20px;
-  background: var(--muted);
+  background: color-mix(in srgb, var(--muted) 84%, var(--bg));
   pointer-events: none;
 }
 .toggle-switch::after {
@@ -1389,7 +1426,8 @@ body[data-product="plexpoint"] .settings-menu {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--surface);
+  background: white;
+  box-shadow: 0 1px 3px #101e3930;
 }
 .toggle-row input:checked + .toggle-switch { background: var(--teal); }
 .toggle-row input:checked + .toggle-switch::after { transform: translateX(18px); }
@@ -1406,14 +1444,18 @@ body[data-product="plexpoint"] .settings-menu {
 }
 @media (max-width: 735px) {
   .settings-menu, body[data-product="money-owed"] .settings-menu {
-    --inset: clamp(16px, 5vw, 24px);
+    --inset: clamp(12px, 3.6vw, 18px);
+    --section-pad: clamp(14px, 4vw, 20px);
+    --section-gap: 12px;
     width: min(100%, 530px);
     max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
     margin: auto auto 0;
     border-radius: 22px 22px 0 0;
   }
-  .settings-header { padding-block: 16px; }
-  .settings-header h2 { font-size: 1.42rem; }
+  .settings-header { padding: 16px calc(var(--inset) + 4px); }
+  .settings-header:has(+ .settings-body .settings-nav:not(.hidden)) { border-bottom: 0; padding-bottom: 8px; }
+  .settings-header h2 { font-size: 1.28rem; }
+  #settingsLogo { width: 42px; height: 42px; }
   @media (min-height: 491px) {
     .settings-menu:has(.settings-nav:not(.hidden)) { height: 698px; }
   }
@@ -1425,24 +1467,31 @@ body[data-product="plexpoint"] .settings-menu {
   .settings-nav {
     flex-direction: row;
     flex-wrap: wrap;
-    gap: 2px;
-    padding: 9px;
+    gap: 4px;
+    padding: 0 var(--inset);
     background: var(--surface);
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
   .settings-nav button {
     flex: 1 1 auto;
-    padding: 8px 6px;
+    padding: 9px 5px 12px;
+    position: relative;
     justify-content: center;
     flex-direction: column;
     gap: 5px;
     font-size: .84rem;
+    border-radius: 10px 10px 0 0;
   }
-  .settings-footer { padding-block: 12px calc(12px + env(safe-area-inset-bottom)); }
+  .settings-nav button[aria-pressed=true] { background: transparent; color: var(--teal-dark); }
+  .settings-nav button[aria-pressed=true]::after {
+    content: ""; position: absolute; inset: auto 0 0; height: 3px;
+    background: var(--teal); border-radius: 3px 3px 0 0;
+  }
+  .settings-menu .settings-nav button:focus-visible { outline-offset: -3px; }
+  .settings-footer { padding: 12px calc(var(--inset) + 4px) calc(12px + env(safe-area-inset-bottom)); }
   .settings-menu .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
-  .settings-content { padding-block: 20px; }
-  .plexpoint-import-footer { top: -20px; }
+  .settings-content { padding-block: var(--inset); }
   .settings-section h3 { font-size: 1.14rem; }
   .settings-section { gap: 14px; }
   .settings-pair { gap: 12px; }
@@ -1459,37 +1508,45 @@ body[data-product="plexpoint"] .settings-menu {
   .settings-menu #plexImportSave { padding-inline: 12px; }
   #invoiceSettings .settings-pair:first-of-type { grid-template-columns: 1fr; }
   .settings-menu .toggle-row { gap: 8px; }
-  .settings-option select { min-width: 88px; }
+  .settings-option select { min-width: 80px; }
+  .settings-menu .option-icon, .settings-menu .account-avatar { width: 34px; height: 34px; padding: 7px; }
+  .settings-menu .account-avatar:has(img) { padding: 0; }
+  .account-card { grid-template-columns: 34px minmax(0,1fr); }
+  .account-card, .connection-row { gap: 10px; }
+  #debtCurrencySettings .settings-option { gap: 10px; }
+  .settings-menu label small, .settings-menu .settings-note { font-size: .86rem; line-height: 1.4; }
   .action-dialog { padding: 21px; }
 }
 @media (max-width: 360px) {
   .settings-nav button { padding-inline: 4px; font-size: .8rem; }
-  .settings-footer .toggle-row svg { display: none; }
   .settings-menu .primary-button { min-width: 88px; }
   .settings-pair { grid-template-columns: minmax(0,1fr); }
   .company-pill { grid-template-columns: minmax(0,1fr) auto; }
   .company-pill-main { grid-column: 1 / -1; }
 }
 @media (max-height: 490px) {
-  .settings-menu[open], body[data-product="money-owed"] .settings-menu {
+  .settings-menu[open] {
     max-height: calc(100dvh - 12px);
     overflow-y: auto;
     display: block;
   }
   .settings-header, .settings-footer { padding-block: 10px; }
-  .settings-header .eyebrow { display: none; }
+  #settingsEyebrow { display: none; }
   .settings-body { grid-template-rows: auto; }
   .settings-content { overflow: visible; }
   .settings-nav { padding-block: 8px; }
   .settings-nav button { flex-direction: row; padding-block: 6px; }
+  .settings-nav { max-height: 30dvh; }
   .plexpoint-import-footer { position: static; }
 }
 
 /* Allow extra rows for large type without squeezing the fields or their labels. */
 @container settings (max-width: 18em) {
-  .settings-nav svg, .settings-footer svg { display: none; }
+  .settings-nav svg, .settings-footer svg, #debtCurrencySettings .option-icon { display: none; }
+  .settings-menu #settingsDone { min-width: 0; }
+  .settings-nav { max-height: 24dvh; }
   .settings-header, .settings-footer { padding-block: 10px; }
-  .settings-header .eyebrow { font-size: .68rem; }
+  #settingsEyebrow { font-size: .8rem; }
   .settings-header h2 { font-size: 1.2rem; }
   #settingsDone { flex: none; white-space: nowrap; padding-inline: 10px; }
   .settings-pair, #rateSettings .settings-pair { grid-template-columns: minmax(0,1fr); }

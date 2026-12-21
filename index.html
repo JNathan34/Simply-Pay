@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=93" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=93" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=94" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=94" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=50" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=51" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -695,11 +695,12 @@
 
     <dialog class="settings-menu" id="settingsOverlay" aria-labelledby="settingsEyebrow settingsTitle">
       <header class="settings-header">
+        <img id="settingsLogo" width="44" height="44" alt="" />
         <div>
-          <p class="eyebrow" id="settingsEyebrow">Shift Logger</p>
           <h2 id="settingsTitle">Settings</h2>
+          <p id="settingsEyebrow">Shift Logger</p>
         </div>
-        <button class="close-work" id="closeSettings" type="button" aria-label="Close settings" autofocus>×</button>
+        <button id="closeSettings" type="button" aria-label="Close settings" autofocus><i data-lucide="x" aria-hidden="true"></i></button>
       </header>
 
       <div class="settings-body">
@@ -740,7 +741,7 @@
                   <input id="dailyRate" type="number" min="0.01" step="0.01" inputmode="decimal" aria-describedby="dailyRateHelp" placeholder="Hourly rate × 8" />
                   <span class="field-affix">/day</span>
                 </span>
-                <small id="dailyRateHelp">Leave blank to use 8 × your hourly rate. For fixed charges, any remainder after full days counts as half a day.</small>
+                <small id="dailyRateHelp">Leave blank for 8 × your hourly rate. For fixed charges, a partial day counts as half a day.</small>
               </label>
               <label class="settings-divider"><span>Default work description</span>
                 <input id="defaultWork" type="text" placeholder="Manual Labour" />
@@ -776,31 +777,61 @@
               </div>
             </section>
 
-            <section class="settings-section" id="googleAccountSection">
-              <h3>Google account</h3>
-              <div class="account-card">
-                <div class="account-avatar" id="accountAvatar" aria-hidden="true"><i data-lucide="user-round"></i></div>
-                <div>
-                  <strong id="accountName">Not signed in</strong>
-                  <span id="accountEmail"></span>
-                </div>
-              </div>
-              <div class="google-actions">
-                <div class="google-button-shell" id="googleButton"></div>
-                <button class="icon-button secondary hidden" id="syncNowGoogle" type="button">
-                  <i data-lucide="refresh-cw" aria-hidden="true"></i>Sync now
-                </button>
-                <button class="icon-button ghost hidden" id="signOutGoogle" type="button">
-                  <i data-lucide="log-out" aria-hidden="true"></i>Sign out
-                </button>
-              </div>
-              <p class="settings-note" id="googleStatus" role="status"></p>
-              <p class="settings-note">Use one device at a time. Sync replaces the whole saved copy. Wait for sync and refresh the next device before editing.</p>
+            <section class="settings-section" id="debtCurrencySettings">
+              <label class="settings-option toggle-row">
+                <i data-lucide="zap" class="option-icon" aria-hidden="true"></i>
+                <span>Quick payments<small>Show a payment button for each person.</small></span>
+                <input id="quickDebtPayments" type="checkbox" role="switch" />
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </label>
+              <label class="settings-option">
+                <i data-lucide="banknote" class="option-icon" aria-hidden="true"></i>
+                <span>Debt currency<small>Amounts stay the same.</small></span>
+                <select id="moneyOwedCurrency">
+                  <option value="GBP">GBP</option>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="CAD">CAD</option>
+                  <option value="AUD">AUD</option>
+                </select>
+              </label>
             </section>
 
-            <section class="settings-section settings-divider" id="dotsSettings">
-              <h3>ChatGPT Dots</h3>
-              <p class="settings-note" id="dotsStatus" role="status">Sign in to connect your synced debts.</p>
+            <div class="settings-card">
+              <section class="settings-section" id="googleAccountSection">
+                <h3 class="sr-only">Google account</h3>
+                <div class="account-card">
+                  <div class="account-avatar" id="accountAvatar" aria-hidden="true"><i data-lucide="user-round"></i></div>
+                  <div>
+                    <strong id="accountName">Google sync</strong>
+                    <span id="accountEmail"></span>
+                  </div>
+                </div>
+                <div class="google-actions">
+                  <div class="google-button-shell" id="googleButton"></div>
+                  <button class="icon-button secondary hidden" id="syncNowGoogle" type="button">
+                    <i data-lucide="refresh-cw" aria-hidden="true"></i>Sync now
+                  </button>
+                  <button class="icon-button ghost hidden" id="signOutGoogle" type="button">
+                    <i data-lucide="log-out" aria-hidden="true"></i>Sign out
+                  </button>
+                </div>
+                <p class="settings-note" id="googleStatus" role="status"></p>
+                <div class="sync-caution">
+                  <i data-lucide="shield-alert" aria-hidden="true"></i>
+                  <p class="settings-note"><strong>Edit on one device at a time.</strong> Sync replaces the whole copy. Wait for sync, then refresh the next device.</p>
+                </div>
+              </section>
+            </div>
+
+            <section class="settings-section" id="dotsSettings">
+              <div class="connection-row">
+                <svg class="option-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <path d="M20.5 11.5c0 4.6-3.8 8.1-8.5 8.1a10 10 0 0 1-3.7-.7L3.5 20l1.1-4.3A8 8 0 0 1 3.5 11.5C3.5 7 7.3 3.4 12 3.4s8.5 3.6 8.5 8.1Z" stroke-linejoin="round"/>
+                  <path d="M8.5 11.5h.01m3.49 0h.01m3.49 0h.01" stroke-linecap="round" stroke-width="2.5"/>
+                </svg>
+                <div><h3>ChatGPT Dots</h3><p class="settings-note" id="dotsStatus" role="status">Sign in to connect your synced debts.</p></div>
+              </div>
               <div class="hidden" id="dotsConsent">
                 <strong>Allow ChatGPT to manage your debts?</strong>
                 <p>ChatGPT can read, add, edit and delete people, items and payments, including settled records. It can also change the tracker currency. It can’t move money or access your invoices or shifts.</p>
@@ -813,23 +844,6 @@
               <button type="button" class="secondary-button hidden" id="dotsDisconnect">
                 <i data-lucide="unlink" aria-hidden="true"></i>Disconnect ChatGPT
               </button>
-            </section>
-            <section class="settings-section settings-divider" id="debtCurrencySettings">
-              <label class="settings-option toggle-row">
-                <span>Quick payments<small>Show a Log payment button beside each balance on this device.</small></span>
-                <input id="quickDebtPayments" type="checkbox" role="switch" />
-                <span class="toggle-switch" aria-hidden="true"></span>
-              </label>
-              <label class="settings-option">
-                <span>Debt currency<small>Changing currency keeps the same amounts.</small></span>
-                <select id="moneyOwedCurrency">
-                  <option value="GBP">GBP</option>
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="CAD">CAD</option>
-                  <option value="AUD">AUD</option>
-                </select>
-              </label>
             </section>
           </form>
 

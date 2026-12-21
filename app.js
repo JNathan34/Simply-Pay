@@ -3434,9 +3434,9 @@
       return;
     }
 
-    els.accountName.textContent = "Not signed in";
-    els.accountEmail.textContent = "Your data is saved on this device.";
-    els.accountAvatar.innerHTML = '<i data-lucide="user"></i>';
+    els.accountName.textContent = "Google sync";
+    els.accountEmail.textContent = "Not signed in · This device only";
+    els.accountAvatar.innerHTML = '<i data-lucide="refresh-cw"></i>';
   }
 
   function handleLogAction(event) {
@@ -4127,7 +4127,7 @@
 
     els.googleStatus.textContent = state.account
       ? "Reconnect Google once to turn automatic sync back on."
-      : "Sign in once on this device to keep your data synced automatically.";
+      : "Sign in to sync across your devices.";
   }
 
   function setupGoogleTokenClient(clientId) {
@@ -4633,7 +4633,7 @@
     owedUI("dotsDisconnect").classList.add("hidden");
     owedUI("dotsAllow").disabled = !account || dotsBusy;
     if (!account) {
-      status.textContent = "Sign in with Google above to connect your synced debts.";
+      status.textContent = "Sign in with Google to connect Debt Tracker.";
       return;
     }
     if (dotsRequest) {
@@ -4752,7 +4752,8 @@
   }
 
   function openSettings() {
-    els.settingsEyebrow.textContent = els.productTitle.textContent;
+    els.settingsEyebrow.textContent = activeProduct === "plexpoint" ? "PlexPoint Billing" : els.productTitle.textContent;
+    field("settingsLogo").src = els.brandMark.src;
     els.plexManagedSearch.value = "";
     els.settingsOverlay.showModal();
     showSettingsSection(activeProduct === "plexpoint" ? "plexMembersSettings" : "rateSettings");
@@ -4802,10 +4803,14 @@
     els.productSwitcher.setAttribute("aria-expanded", "false");
   }
 
-  function moveMenuFocus(event, items) {
-    if (!items.length) return;
+  function moveMenuFocus(event, items, horizontal = false) {
+    if (!items.length || event.altKey || event.ctrlKey || event.metaKey) return;
     const index = [...items].indexOf(document.activeElement);
     const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 };
+    if (horizontal) {
+      next.ArrowLeft = index - 1;
+      next.ArrowRight = index + 1;
+    }
     if (!Object.hasOwn(next, event.key)) return;
     event.preventDefault();
     items[(next[event.key] + items.length) % items.length].focus();
@@ -5109,6 +5114,9 @@
     els.openSettings.addEventListener("click", openSettings);
     els.closeSettings.addEventListener("click", closeSettings);
     els.settingsDone.addEventListener("click", closeSettings);
+    els.settingsNav.addEventListener("keydown", event => {
+      moveMenuFocus(event, els.settingsNav.querySelectorAll("button:not(.hidden)"), true);
+    });
     els.settingsNav.addEventListener("click", event => {
       const button = event.target.closest("button");
       if (button && button.getAttribute("aria-pressed") !== "true") showSettingsSection(button.getAttribute("aria-controls"));

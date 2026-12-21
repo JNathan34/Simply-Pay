@@ -340,3 +340,54 @@ test("Plex settings distinguish temporary errors from signed-out sessions and ca
   await page.click("#settingsDone");
   assert(await page.isHidden("#settingsOverlay"));
 });
+
+test("settings keep the current product identity and keyboard navigation skips hidden sections", async t => {
+  const page = await openApp(t);
+  await page.click("#openSettings");
+  await page.focus('[aria-controls="rateSettings"]');
+  await page.keyboard.press("ArrowRight");
+  assert(await focused(page, '[aria-controls="companySettings"]'));
+  await page.keyboard.press("Enter");
+  assert(await page.isVisible("#companySettings"));
+  await page.keyboard.press("End");
+  assert(await focused(page, '[aria-controls="googleAccountSection"]'));
+  await page.keyboard.press("ArrowRight");
+  assert(await focused(page, '[aria-controls="rateSettings"]'));
+  await page.keyboard.press("Escape");
+  assert(await focused(page, "#openSettings"));
+  await page.click("#productSwitcher");
+  await page.click('[data-product="money-owed"]');
+  await page.click("#openSettings");
+  assert.equal(await page.textContent("#settingsEyebrow"), "Debt Tracker");
+  assert(await page.evaluate(() => document.querySelector("#debtCurrencySettings").getBoundingClientRect().top <
+    document.querySelector("#googleAccountSection").getBoundingClientRect().top));
+  await page.setViewportSize({width:812,height:375});
+  await page.keyboard.press("Escape");
+  assert(await page.isHidden("#settingsOverlay"));
+});
+
+test("settings fit phone, tablet, desktop and enlarged text in both themes", async t => {
+  for (const product of ["money-owed", "simply-pay", "plexpoint"]) {
+    const { plex, writes } = plexFixture();
+    const page = await openApp(t, {product,plex});
+    await page.click("#openSettings");
+    await page.locator("#settingsLogo").evaluate(img => img.decode());
+    assert(await page.evaluate(() => document.querySelector("#brandMark").src === document.querySelector("#settingsLogo").src));
+    for (const [width,height,size] of [[360,740,16],[390,844,16],[430,932,16],[768,900,16],[1280,820,16],[320,640,21],[390,380,16]]) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(size => document.documentElement.style.fontSize = size + "px",size);
+      if (product === "money-owed") {
+        await page.waitForFunction(() => {
+          const panel = document.querySelector("#googleAccountSection");
+          const button = document.querySelector("#googleButton button");
+          return button && parseFloat(button.style.width) === Math.min(320, panel.clientWidth)
+            && button.getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1;
+        });
+      }
+      await fits(page);
+      await page.click("#darkMode");
+      await fits(page);
+    }
+    assert.deepEqual(writes, []);
+  }
+});
