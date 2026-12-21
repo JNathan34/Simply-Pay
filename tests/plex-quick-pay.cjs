@@ -58,7 +58,7 @@ async function fixture(browser,width){
 test('mobile cards, overdue priority, safe confirm, and January renewal',async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
-    for(const width of [320,360,393,430,1280]){
+    for(const width of [320,360,390,430,768,1280]){
       const {page,ctx,posts,change}=await fixture(browser,width);
       const cards=page.locator('#plexMemberCards');
       assert.equal(await cards.isVisible(),width<801);
@@ -104,7 +104,7 @@ test('mobile cards, overdue priority, safe confirm, and January renewal',async()
         assert.match(await page.locator('#plexQuickPreview').innerText(),/£3.00/);
         await page.getByRole('button',{name:'Cancel',exact:true}).click();
       }else{
-        await confirm.click();
+        await page.locator("#plexQuickForm").evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
         await page.locator('#plexpointNotice').filter({hasText:'Next due 14 Jan 2027'}).waitFor();
         assert.equal(posts.length,1);
         assert.match(await rows.filter({hasText:member.name}).innerText(),/Paid/);
@@ -132,12 +132,18 @@ test('member filters, detail views, refresh, and payment history on a phone',asy
     await click('#resetMembers');
     assert.equal(await cards.count(),3);
     await page.selectOption('#memberFilter','other');
-    assert.match(await cards.innerText(),/New Member/);
+    assert.equal(await cards.count(),2);
+    assert.match(await cards.first().innerText(),/Demo/);
+    assert.match(await cards.last().innerText(),/New Member/);
     await page.selectOption('#memberFilter','overdue');
     await click('#plexMemberCards .plex-member-name');
     await page.waitForSelector('#plexPlanForm');
     assert.equal(await page.textContent('#plexCustomerStatus'),'Overdue');
     await page.fill('#plexNextDueOn','2027-03-14');
+    await click('#plexPlanForm button[type=submit]');
+    assert.match(await page.textContent('#actionMessage'),/2027-03-14/);
+    await page.keyboard.press('Escape');
+    assert.equal(posts.length,0);
     await click('#refreshMembers');
     await page.waitForSelector('#refreshMembers:enabled');
     assert.equal(await page.inputValue('#plexNextDueOn'),'2027-03-14');
@@ -179,8 +185,74 @@ test('member filters, detail views, refresh, and payment history on a phone',asy
     await click('[data-plex-payment-action=edit]');
     assert.equal(await page.inputValue('#plexReference'),'Example');
     assert(await page.isHidden('#plexMonthsLabel'));
+    await page.fill("#plexAmount","5");
+    await click("#plexPaymentForm button[type=submit]");
+    assert.match(await page.textContent("#actionMessage"),/£6.00 → £5.00/);
+    await click("#actionAccept");
+    await page.locator("#plexpointNotice").filter({hasText:"Payment updated"}).waitFor();
+    assert.equal(posts.length,2);
+    assert.equal(posts[1].action,"update_payment");
+    assert.equal(posts[1].paymentId,"receipt");
+    assert.equal(posts[1].amountMinor,500);
+    assert.ok(!("coverageMonths" in posts[1]));
+    await click('[data-member-view=memberHistory]');
+    await click('[data-plex-payment-action=edit]');
     await click('#plexCancelPaymentEdit');
     assert(await page.isVisible('#plexMonthsLabel'));
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
+});
+
+test("January anchors resume in March, arrears use the oldest month and pending cannot confirm",async t=>{
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const {page,posts}=await fixture(browser,360);
+  page.setDefaultTimeout(4500);
+  let cycle;
+  await page.route("**/api/portal/admin/billing?*",route=>route.fulfill({json:{
+    account:{id:member.id,displayName:member.name},billing:{subscription:plan,currentPeriod:cycle}
+  }}));
+  const open=async()=>{
+    await page.click("#plexMemberCards .plex-mark-paid");
+    await page.waitForSelector("#plexQuickPreview span");
+    return page.innerText("#plexQuickPreview");
+  };
+  for (const day of [1,29,30,31]) {
+    const feb=day===1?"01":"28";
+    cycle={...fixed,startsAt:ts("2027-01-"+String(day).padStart(2,"0")),endsAt:ts("2027-02-"+feb),
+      renewalDay:day,confirmedMinor:0,outstandingMinor:1200};
+    const first=await open();
+    assert(first.includes(day+" Jan 2027 to "+Number(feb)+" Feb 2027"));
+    assert(first.includes("£6.00 left"));
+    await page.click("#plexQuickCancel");
+    cycle.confirmedMinor=900;
+    cycle.outstandingMinor=300;
+    const next=await open();
+    assert(next.includes("£3.00") && next.includes("Next due "+day+" Mar 2027"));
+    await page.click("#plexQuickCancel");
+  }
+  cycle.pendingMinor=300;
+  await open();
+  assert(await page.isDisabled("#plexQuickConfirm"));
+  assert.equal(posts.length,0);
+});
+
+test("long names and non-monthly or pending members never offer a monthly shortcut",async t=>{
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const {page}=await fixture(browser,360);
+  page.setDefaultTimeout(5000);
+  await page.route("**/api/portal/admin/users",route=>route.fulfill({json:{users:[
+    [{billingInterval:"yearly"},{}],[{comped:true},{}],[{status:"suspended"},{}],[{},{status:"awaiting_confirmation"}]
+  ].map(([sub,billing],i)=>({id:String(i),displayName:"Long".repeat(25),accountStatus:"enabled",
+    subscription:{tier:"Sample",status:"enabled",monthlyPriceMinor:600,...sub},billing}))}}));
+  await page.click("#refreshMembers");
+  await page.waitForSelector("#refreshMembers:enabled");
+  await page.evaluate(()=>document.documentElement.style.fontSize="21px");
+  const cards=page.locator("#plexMemberCards");
+  for(const state of ["Annual","Comped","Suspended","Pending payment"]) assert((await cards.innerText()).includes(state));
+  assert.equal(await cards.locator(".plex-mark-paid").count(),0);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.click("[data-group=paid]");
+  assert.equal(await cards.locator("li").count(),0);
 });

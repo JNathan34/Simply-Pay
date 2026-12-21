@@ -2464,3 +2464,9 @@ dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--s
   .shift-toolbar .view-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .shift-toolbar .view-switch button { justify-content:center; min-height:44px; white-space:normal; }
 }
+
+#actionMessage { white-space:pre-line; overflow-wrap:anywhere; }
+#plexQuickMember, #plexCustomerName, .plex-history-row span, .plex-mobile-meta > span { overflow-wrap:anywhere; }
+.plex-mobile-member .status-badge { max-width:42vw; white-space:normal; text-align:center; }
+.plex-mobile-meta .plex-mark-paid { max-width:42vw; white-space:normal; }
+.plex-quick-dialog { max-height:calc(100dvh - 24px); overflow-y:auto; }

@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=88" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=88" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=89" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=89" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=45" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=46" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -487,6 +487,7 @@
               </form>
               <form class="plex-form hidden" id="plexPaymentForm">
                 <h3 id="plexPaymentFormTitle">Record payment</h3>
+                <small>Enter the amount received, including a partial payment if applicable. Check the receipt date and months covered.</small>
                 <div class="plex-form-grid">
                   <label>Amount (£)<input id="plexAmount" type="number" min="0.01" step="0.01" required /></label>
                   <label id="plexMonthsLabel">Months covered
@@ -508,7 +509,7 @@
                       <div class="plex-picker-menu" role="listbox" id="plexMethodOptions" aria-labelledby="plexMethodLabel"></div>
                     </div>
                   </div>
-                  <label>Date paid<input id="plexReceivedOn" type="date" required /></label>
+                  <label>Receipt date<input id="plexReceivedOn" type="date" required /></label>
                 </div>
                 <label><span>Reference (optional)</span><input id="plexReference" maxlength="80" /></label>
                 <div class="plex-payment-submit">
