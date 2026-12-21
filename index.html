@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#16756b" />
+    <meta name="theme-color" content="#073f3b" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Simply Pay" />
@@ -12,14 +12,96 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-180.png" />
-    <link rel="stylesheet" href="styles.css?v=83" />
-    <script async defer src="https://accounts.google.com/gsi/client"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <!-- This first frame must work before the app stylesheet or scripts arrive. -->
+    <style>
+      html:has(#launch) { background: #073f3b; overflow: hidden; }
+      #launch ~ .app-shell { visibility: hidden; }
+      #launch {
+        position: fixed; inset: 0; z-index: 1000;
+        display: grid; place-items: center;
+        color: #f3fffb; text-align: center;
+        font: 500 1rem/1.4 system-ui, sans-serif;
+        background: radial-gradient(ellipse at 50% 100%, #09877980, transparent 68%),
+                    linear-gradient(145deg, #062e31, #073f3b 60%, #08594e);
+      }
+      #launch .launch-brand { position: relative; margin-bottom: 8vh; }
+      #launch .launch-mark {
+        display: block; width: clamp(76px, 12vmin, 100px); margin: 0 auto 18px;
+        border-radius: 26%; background: linear-gradient(145deg, #136860, #0b4d47);
+        box-shadow: inset 0 1px 1px #a1f6e869, inset 0 0 0 1px #9df4e324, 0 12px 30px #03262859;
+      }
+      #launch .launch-name { font-size: clamp(2rem, 5vmin, 2.6rem); line-height: 1.1; font-weight: 730; letter-spacing: -.05em; }
+      #launch .launch-name span { color: #70e6ce; }
+      #launch .launch-line { height: 3px; width: 104px; border-radius: 4px; background: #afffe528; margin: 30px auto 0; overflow: hidden; }
+      #launch .launch-line::after {
+        content: ""; display: block; width: 45%; height: 100%; border-radius: inherit;
+        background: #72ecd1; animation: loading-line 1.15s ease-in-out infinite alternate;
+      }
+      @keyframes loading-line { to { transform: translateX(124%); } }
+      #launch .launch-waves { position: absolute; bottom: 0; width: 100%; height: 38%; pointer-events: none; }
+      #launchRetry { position: absolute; top: calc(100% + 22px); width: min(280px, 88vw); left: 50%; transform: translateX(-50%); }
+      #launchRetry button { background: #abf9df; border: 0; border-radius: 12px; color: #063e38; font: inherit; font-weight: 650; padding: 12px 22px; margin-top: 12px; cursor: pointer; }
+      @media (prefers-reduced-motion: reduce) { #launch .launch-line::after { animation: none; margin: auto; } }
+      @media (max-height: 480px) {
+        #launch .launch-mark { width: 56px; margin-bottom: 10px; }
+        #launch .launch-brand { margin-bottom: 0; }
+        #launch .launch-line { margin-top: 16px; }
+        #launchRetry { position: static; transform: none; margin-top: 16px; }
+      }
+    </style>
+    <link rel="preload" as="style" href="styles.css?v=84" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=84" media="print" />
     <script defer src="lib/allocate-payment.js?v=1"></script>
-    <script defer src="app.js?v=40"></script>
+    <script defer src="app.js?v=41"></script>
+    <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
+    <div id="launch">
+      <svg class="launch-waves" aria-hidden="true" viewBox="0 0 800 300" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="foam">
+            <stop stop-color="#49e7c3" stop-opacity=".19" />
+            <stop offset=".55" stop-color="#96f9d7" stop-opacity=".4" />
+            <stop offset="1" stop-color="#4aeacd" stop-opacity=".12" />
+          </linearGradient>
+          <path id="swell" d="M-360 128 C-85 -132 125 296 424 126 S708 0 1040 145" stroke="url(#foam)" />
+          <g id="ripple">
+            <use href="#swell"/><use href="#swell" transform="translate(-7 8)"/>
+            <use href="#swell" transform="translate(-14 16)"/><use href="#swell" transform="translate(-21 24)"/>
+            <use href="#swell" transform="translate(-28 32)"/>
+          </g>
+        </defs>
+        <g stroke-width=".85">
+          <use href="#ripple"/><use href="#ripple" transform="translate(-35 40)"/>
+          <use href="#ripple" transform="translate(-70 80)"/><use href="#ripple" transform="translate(-105 120)"/>
+          <use href="#ripple" transform="translate(-140 160)"/><use href="#ripple" transform="translate(-175 200)"/>
+        </g>
+      </svg>
+      <div class="launch-brand">
+        <svg class="launch-mark" aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke-width="5" stroke-linecap="round">
+          <path d="M19 21h22 M19 43h14" stroke="#edfffa"/>
+          <path d="M16 32h32" stroke="#40d5bb"/>
+          <circle cx="44" cy="43" r="6" fill="#40d5bb"/>
+        </svg>
+        <div role="status" aria-label="Opening Simply Pay">
+          <div class="launch-name">Simply <span>Pay</span></div>
+          <div class="launch-line"></div>
+        </div>
+        <div id="launchRetry" hidden>
+          <div role="alert">Simply Pay is taking longer than usual to open.</div>
+          <button type="button">Try again</button>
+        </div>
+        <noscript>Enable JavaScript to open Simply Pay.</noscript>
+      </div>
+    </div>
+    <script>
+      // A failed or stalled download must always leave a way to retry.
+      document.querySelector("#launchRetry button").onclick = () => location.reload();
+      setTimeout(() => {
+        const retry = document.getElementById("launchRetry");
+        if (retry) retry.hidden = false;
+      }, 8000);
+    </script>
     <div class="app-shell">
       <header class="topbar">
         <div class="topbar-content">
@@ -247,7 +329,17 @@
         </div>
 
         <section class="plexpoint-content hidden" id="plexpointContent" aria-label="PlexPoint payment manager">
+          <div class="hidden" id="plexOpening">
+            <div class="product-banner plex-banner">
+              <div>
+                <h1>Member billing</h1>
+                <p role="status">Loading members…</p>
+              </div>
+            </div>
+            <div class="product-panel" aria-hidden="true"><div></div><div></div><div></div></div>
+          </div>
           <p class="plexpoint-notice hidden" id="plexpointNotice" role="status"></p>
+          <button id="plexRetry" type="button" class="secondary-button hidden"><i data-lucide="refresh-cw"></i>Try again</button>
           <section class="plexpoint-signin hidden" id="plexSigninPanel">
             <div class="plexpoint-signin-mark" aria-hidden="true"><img src="icons/plexpoint-pay-logo.png?v=2" alt="" /></div>
             <div class="plexpoint-signin-copy">

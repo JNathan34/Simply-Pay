@@ -1,13 +1,13 @@
 {
   "name": "Simply Pay",
   "short_name": "Simply Pay",
-  "description": "Track work hours, invoices, and billing history.",
+  "description": "Track shifts, invoices, debts and member payments.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f4f7f6",
-  "theme_color": "#16756b",
+  "background_color": "#073f3b",
+  "theme_color": "#073f3b",
   "categories": ["business", "productivity", "utilities"],
   "icons": [
     {

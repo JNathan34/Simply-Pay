@@ -231,6 +231,8 @@
     nextInvoiceNumber: document.querySelector("#nextInvoiceNumber"),
     darkMode: document.querySelector("#darkMode"),
     plexpointNotice: document.querySelector("#plexpointNotice"),
+    plexOpening: document.querySelector("#plexOpening"),
+    plexRetry: document.querySelector("#plexRetry"),
     plexSigninPanel: document.querySelector("#plexSigninPanel"),
     plexSigninButton: document.querySelector("#plexSigninButton"),
     plexLiveContent: document.querySelector("#plexLiveContent"),
@@ -2246,6 +2248,7 @@
     const managerSession = savedPlexManagerSession();
     const response = await fetch(`${PLEXPOINT_API}${path}`, {
       method: body ? "POST" : "GET", credentials: "include", cache: "no-store",
+      signal: path === "users" && !body ? AbortSignal.timeout?.(15000) : undefined,
       headers: { ...(body ? { "Content-Type": "application/json", "X-PlexPoint-Request": "1" } : {}), ...(managerSession ? { "X-PlexPoint-Manager-Session": managerSession } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
@@ -2795,12 +2798,15 @@
     const loadVersion = ++plexManagerLoadVersion;
     const session = savedPlexManagerSession();
     const isCurrent = () => loadVersion === plexManagerLoadVersion && session === savedPlexManagerSession();
+    els.plexRetry.classList.add("hidden");
     if (!plexManager.loaded) {
+      els.plexOpening.classList.remove("hidden");
+      els.plexSigninPanel.classList.add("hidden");
       plexSettingsMessage(els.settingsPlexStatus, "Loading members…");
       els.settingsPlexLogin.classList.add("hidden");
       els.settingsPlexRetry.classList.add("hidden");
     }
-    plexMessage("Loading live PlexPoint payment data…");
+    plexMessage(plexManager.loaded ? "Refreshing members…" : "");
     try {
       const data = await plexRequest("users");
       if (!isCurrent()) return;
@@ -2837,8 +2843,9 @@
         plexMessage(error.status === 403 ? error.message : "", error.status === 403);
       }
       else {
-        plexMessage(error.message || "Could not load PlexPoint payments.", true);
+        plexMessage("Could not load members. Check your connection and try again.", true);
         if (!plexManager.loaded) {
+          els.plexRetry.classList.remove("hidden");
           plexSettingsMessage(els.settingsPlexStatus, "Could not load members. Check your connection and try again.", true);
           els.settingsPlexRetry.classList.remove("hidden");
         }
@@ -2848,6 +2855,8 @@
         else plexSettingsMessage(els.plexManageStatus, error.message || "Could not load members.", true);
       }
       return false;
+    } finally {
+      if (loadVersion === plexManagerLoadVersion) els.plexOpening.classList.add("hidden");
     }
   }
 
@@ -3008,8 +3017,10 @@
     const invoice = state.invoices.find((item) => item.id === button.dataset.id);
     if (!invoice) return;
 
-    if (button.dataset.action === "download-pdf") exportInvoicePdf(invoice);
-    if (button.dataset.action === "download-word") exportInvoiceWord(invoice);
+    if (button.dataset.action === "download-pdf" || button.dataset.action === "download-word") {
+      void downloadInvoice(invoice, button);
+      return;
+    }
     if (button.dataset.action === "mark-paid") setInvoicePaid(invoice.id, true);
     if (button.dataset.action === "mark-unpaid") setInvoicePaid(invoice.id, false);
     if (button.dataset.action === "return-invoice") returnInvoiceToLog(invoice);
@@ -3068,13 +3079,56 @@
     showToast(`Invoice ${invoice.number} returned to the current log.`);
   }
 
-  function exportInvoicePdf(invoice) {
-    if (!invoiceHasDailyWage(invoice)) return;
-    if (!window.jspdf?.jsPDF) {
-      showToast("PDF tools are still loading. Try again in a moment.");
-      return;
+  // Load only the format the user asks for, sharing one request across invoices.
+  const invoiceTools = {
+    "download-pdf": {
+      url: "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js",
+      ready: () => window.jspdf?.jsPDF, save: exportInvoicePdf, label: "PDF"
+    },
+    "download-word": {
+      url: "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+      ready: () => window.JSZip, save: exportInvoiceWord, label: "Word"
     }
+  };
 
+  function requestInvoiceTool(tool) {
+    const script = document.createElement("script");
+    script.crossOrigin = "anonymous";
+    script.src = tool.url;
+    let timeout;
+    return new Promise((resolve, reject) => {
+      timeout = setTimeout(reject, 15000);
+      script.onload = () => tool.ready() ? resolve() : reject();
+      script.onerror = reject;
+      document.head.append(script);
+    }).finally(() => {
+      clearTimeout(timeout);
+      script.remove();
+      tool.pending = null;
+    });
+  }
+
+  async function downloadInvoice(invoice, button) {
+    if (!invoiceHasDailyWage(invoice)) return;
+    const tool = invoiceTools[button.dataset.action];
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      if (!tool.ready()) {
+        showToast(`Preparing ${tool.label} download…`);
+        tool.pending ??= requestInvoiceTool(tool);
+        await tool.pending;
+      }
+      if (state.invoices.includes(invoice)) await tool.save(invoice);
+    } catch {
+      showToast(`Couldn’t download the ${tool.label} file. Check your connection and try again.`);
+    } finally {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  }
+
+  function exportInvoicePdf(invoice) {
     const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" });
     const margin = 54;
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -3194,12 +3248,6 @@
   }
 
   async function exportInvoiceWord(invoice) {
-    if (!invoiceHasDailyWage(invoice)) return;
-    if (!window.JSZip) {
-      showToast("Word export is still loading. Try again in a second.");
-      return;
-    }
-
     try {
       const blob = await createInvoiceDocx(invoice);
       downloadGeneratedBlob(`${invoiceFileName(invoice)}.docx`, blob);
@@ -4305,10 +4353,8 @@
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || window.location.protocol === "file:") return;
 
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {
-        // The app still works normally if install support is unavailable.
-      });
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {
+      // The app still works normally if install support is unavailable.
     });
   }
 
@@ -4371,6 +4417,7 @@
     els.companiesList.addEventListener("click", handleCompanyAction);
     els.companiesList.addEventListener("change", handleCompanyChange);
     els.plexSigninButton.addEventListener("click", startPlexSignin);
+    els.plexRetry.addEventListener("click", () => void loadPlexManager());
     els.plexSearch.addEventListener("input", renderPlexUsers);
     els.plexPaymentTable.querySelector("thead").addEventListener("click", (event) => {
       const column = event.target.closest("[data-plex-sort]")?.dataset.plexSort;
@@ -4534,30 +4581,42 @@
     }).observe(els.googleAccountSection);
   }
 
-  bindEvents();
-  els.plexReceivedOn.value = plexToday();
-  updatePlexMethodPicker();
-  syncFormsFromState();
-  saveState({ touch: false, queueSync: false });
-  render();
-  // Save the returned session before selecting PlexPoint starts its first request.
-  const managerSession = new URLSearchParams(window.location.hash.slice(1)).get("manager_session");
-  if (window.location.hash.startsWith("#connect-dots?")) {
-    dotsRequest = Object.fromEntries(new URLSearchParams(window.location.hash.split("?")[1]));
-    history.replaceState({}, "", window.location.pathname);
-    selectProduct("money-owed");
-    openSettings();
-    if (state.account) owedUI("dotsSettings").scrollIntoView({ block: "center" });
-  } else if (managerSession && /^[a-f0-9]{64}$/.test(managerSession)) {
-    localStorage.setItem(PLEX_MANAGER_SESSION_KEY, managerSession);
-    history.replaceState({}, "", `${window.location.pathname}${window.location.search}`);
-    selectProduct("plexpoint");
-  } else if (new URLSearchParams(window.location.search).get("plex") === "return") {
-    history.replaceState({}, "", window.location.pathname);
-    void finishPlexSignin();
-  } else {
-    selectProduct(activeProduct);
+  const styles = document.getElementById("appStyles");
+  function startApp() {
+    if (typeof allocatePayment !== "function") {
+      document.getElementById("launchRetry").hidden = false;
+      return;
+    }
+    styles.media = "all";
+    bindEvents();
+    els.plexReceivedOn.value = plexToday();
+    updatePlexMethodPicker();
+    syncFormsFromState();
+    saveState({ touch: false, queueSync: false });
+    render();
+    // Save the returned session before selecting PlexPoint starts its first request.
+    const managerSession = new URLSearchParams(window.location.hash.slice(1)).get("manager_session");
+    if (window.location.hash.startsWith("#connect-dots?")) {
+      dotsRequest = Object.fromEntries(new URLSearchParams(window.location.hash.split("?")[1]));
+      history.replaceState({}, "", window.location.pathname);
+      selectProduct("money-owed");
+      openSettings();
+      if (state.account) owedUI("dotsSettings").scrollIntoView({ block: "center" });
+    } else if (managerSession && /^[a-f0-9]{64}$/.test(managerSession)) {
+      localStorage.setItem(PLEX_MANAGER_SESSION_KEY, managerSession);
+      history.replaceState({}, "", `${window.location.pathname}${window.location.search}`);
+      selectProduct("plexpoint");
+    } else if (new URLSearchParams(window.location.search).get("plex") === "return") {
+      history.replaceState({}, "", window.location.pathname);
+      void finishPlexSignin();
+    } else {
+      selectProduct(activeProduct);
+    }
+    registerServiceWorker();
+    startAutomaticGoogleSync();
+    document.getElementById("launch").remove();
   }
-  registerServiceWorker();
-  startAutomaticGoogleSync();
+
+  if (styles.sheet) startApp();
+  else styles.addEventListener("load", startApp, { once: true });
 })();

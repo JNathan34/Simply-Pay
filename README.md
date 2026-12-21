@@ -40,6 +40,14 @@ Open [http://localhost:8787](http://localhost:8787/). On Windows, you can also d
 
 The local server runs the browser app. Account sync uses Cloudflare Pages Functions and D1. PlexPoint Billing connects to the PlexPoint admin service.
 
+## Publish the website
+
+Cloudflare Pages builds the public GitHub `main` branch. Run the tests below, commit the site changes, then push `main` to `origin`. On Windows, [Deploy Simply Pay.bat](Deploy%20Simply%20Pay.bat) previews the commits and asks before pushing. Use `--check` to preview only.
+
+Keep the private plugin package and workspace attachments outside the public commit history. Uploading the working folder directly can publish local files and leave the live app ahead of GitHub.
+
+When changing cached files, update their versions in `index.html` and `sw.js` and bump the service worker cache name. Check that the production deployment matches the GitHub commit, then reopen the app online and offline.
+
 ## Tests
 
 ```sh
