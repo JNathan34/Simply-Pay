@@ -9,9 +9,9 @@
     <meta name="apple-mobile-web-app-title" content="Simply Pay" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Simply Pay</title>
-    <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="manifest" href="manifest.webmanifest?v=2" />
+    <link rel="icon" href="icons/icon-192.png?v=2" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png?v=2" />
     <!-- This first frame must work before the app stylesheet or scripts arrive. -->
     <style>
       html:has(#launch) { background: #073f3b; overflow: hidden; }
@@ -27,7 +27,7 @@
       }
       #launch .launch-brand { position: relative; margin-bottom: 8vh; }
       #launch .launch-mark {
-        display: block; width: clamp(76px, 12vmin, 100px); margin: 0 auto 18px;
+        display: block; height: auto; width: clamp(76px, 12vmin, 100px); margin: 0 auto 18px;
         border-radius: 26%; background: linear-gradient(145deg, #136860, #0b4d47);
         box-shadow: inset 0 1px 1px #a1f6e869, inset 0 0 0 1px #9df4e324, 0 12px 30px #03262859;
       }
@@ -62,10 +62,10 @@
         }
       }
     </script>
-    <link rel="preload" as="style" href="styles.css?v=92" />
-    <link rel="stylesheet" id="appStyles" href="styles.css?v=92" media="print" onerror="showLaunchError()" />
+    <link rel="preload" as="style" href="styles.css?v=93" />
+    <link rel="stylesheet" id="appStyles" href="styles.css?v=93" media="print" onerror="showLaunchError()" />
     <script defer src="lib/allocate-payment.js?v=1" onerror="showLaunchError()"></script>
-    <script defer src="app.js?v=49" onerror="showLaunchError()"></script>
+    <script defer src="app.js?v=50" onerror="showLaunchError()"></script>
     <script async src="https://accounts.google.com/gsi/client"></script>
   </head>
   <body>
@@ -91,11 +91,7 @@
         </g>
       </svg>
       <div class="launch-brand">
-        <svg class="launch-mark" aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke-width="5" stroke-linecap="round">
-          <path d="M19 21h22 M19 43h14" stroke="#edfffa"/>
-          <path d="M16 32h32" stroke="#40d5bb"/>
-          <circle cx="44" cy="43" r="6" fill="#40d5bb"/>
-        </svg>
+        <img class="launch-mark" src="icons/icon-192.png?v=2" width="192" height="192" alt="" />
         <div role="status" aria-label="Opening Simply Pay">
           <div class="launch-name">Simply <span>Pay</span></div>
           <div class="launch-line"></div>
@@ -128,7 +124,7 @@
               aria-haspopup="menu"
               title="Switch product"
             >
-              <img class="brand-mark" id="brandMark" src="icons/work-billing-logo.png?v=2" alt="" />
+              <img class="brand-mark" id="brandMark" src="icons/work-billing-logo.png?v=3" alt="" />
               <span class="brand-copy">
                 <span class="eyebrow" id="productEyebrow">Work billing</span>
                 <span class="brand-title" id="productTitle">Shift Logger</span>
@@ -137,15 +133,15 @@
             </button>
             <div class="product-menu hidden" id="productMenu" role="menu" aria-label="Choose a product">
               <button class="product-menu-item active" type="button" role="menuitem" data-product="simply-pay" aria-current="page">
-                <img class="product-menu-icon" src="icons/work-billing-logo.png?v=2" alt="" />
+                <img class="product-menu-icon" src="icons/work-billing-logo.png?v=3" alt="" />
                 <span>Shift Logger<small>Work log &amp; invoices</small></span>
               </button>
               <button class="product-menu-item" type="button" role="menuitem" data-product="money-owed">
-                <img class="product-menu-icon" src="icons/money-owed-logo.png?v=2" alt="" />
+                <img class="product-menu-icon" src="icons/money-owed-logo.png?v=3" alt="" />
                 <span>Debt Tracker<small>Balances &amp; payments</small></span>
               </button>
               <button class="product-menu-item" type="button" role="menuitem" data-product="plexpoint">
-                <img class="product-menu-icon" src="icons/plexpoint-pay-logo.png?v=2" alt="" />
+                <img class="product-menu-icon" src="icons/plexpoint-pay-logo.png?v=3" alt="" />
                 <span>PlexPoint<small>Member billing</small></span>
               </button>
             </div>
@@ -408,7 +404,7 @@
           <p class="plexpoint-notice hidden" id="plexpointNotice" role="status"></p>
           <button id="plexRetry" type="button" class="secondary-button hidden"><i data-lucide="refresh-cw"></i>Try again</button>
           <section class="plexpoint-signin hidden" id="plexSigninPanel">
-            <div class="plexpoint-signin-mark" aria-hidden="true"><img src="icons/plexpoint-pay-logo.png?v=2" alt="" /></div>
+            <div class="plexpoint-signin-mark" aria-hidden="true"><img src="icons/plexpoint-pay-logo.png?v=3" alt="" /></div>
             <div class="plexpoint-signin-copy">
               <p class="eyebrow">PlexPoint admin</p>
               <h1>Member billing</h1>
@@ -561,13 +557,9 @@
               <strong id="owedTotal"></strong>
               <p><i data-lucide="users" aria-hidden="true"></i><span id="owedPeople"></span></p>
             </div>
-            <button type="button" class="owed-button" id="openOwedForm"><i data-lucide="plus" aria-hidden="true"></i>Add expense</button>
+            <button type="button" class="owed-button" id="openOwedForm"><i data-lucide="plus" aria-hidden="true"></i>Add debt</button>
           </header>
 
-          <div class="shortcuts">
-            <button type="button" id="openSplit">Split an expense</button>
-            <button type="button" id="openEvents">Group expenses</button>
-          </div>
           <dialog id="splitSheet" class="work-dialog" aria-labelledby="splitTitle">
             <header class="dialog-heading"><h2 id="splitTitle">Split an expense</h2><button type="button" data-dismiss class="close-work" aria-label="Close split">×</button></header>
             <form id="splitForm" class="form-grid">
@@ -639,14 +631,16 @@
               <div id="owedItemBreakdown"></div>
               <details id="owedPaid"><summary>Paid items</summary><div id="owedPaidItems"></div></details>
             </section>
-            <details id="owedHistory"><summary>View history</summary><div id="owedPaymentHistory"></div>
+            <details id="owedHistory"><summary>Payment history</summary><div id="owedPaymentHistory"></div>
               <div id="corrections"></div>
+              <details id="statementOptions"><summary>Private statement</summary>
               <div class="two-column">
                 <label>From<input type="date" id="statementFrom"></label>
                 <label>To<input type="date" id="statementTo"></label>
               </div>
               <button class="owed-link" type="button" id="copyStatement">Copy private statement</button><span class="copy-status" role="status"></span>
               <textarea id="statementText" rows="6" readonly hidden aria-label="Private statement"></textarea></details>
+            </details>
             <button class="owed-link" type="button" id="deleteOwedDebt"><i data-lucide="trash-2" aria-hidden="true"></i>Delete record</button>
           </dialog>
 
@@ -657,6 +651,10 @@
             </header>
             <form id="moneyOwedForm">
               <div id="owedNameField">
+                <div class="shortcuts debt-extras">
+                  <button type="button" id="openSplit" aria-haspopup="dialog">Split an expense</button>
+                  <button type="button" id="openEvents" aria-haspopup="dialog">Group expenses</button>
+                </div>
                 <label for="owedPerson">Person</label>
                 <input id="owedPerson" type="text" maxlength="80" placeholder="Enter a name" required autocomplete="off"
                   role="combobox" aria-autocomplete="list" aria-controls="owedPeopleOptions" aria-expanded="false" aria-describedby="owedNameHint" />
@@ -674,6 +672,7 @@
               <button class="owed-button" type="submit" id="owedSubmit"></button>
             </form>
             <form id="moneyPaymentForm">
+              <label><span>Payment for</span><select id="owedPaymentItem"></select></label>
               <div>
                 <label><span>Amount received</span>
                   <span class="owed-amount"><b aria-hidden="true"></b><input id="owedPaymentAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" aria-describedby="owedPaymentPreview" required /></span>
@@ -682,9 +681,6 @@
                 <p id="owedPaymentPreview" role="status"></p>
               </div>
               <label><span>Date paid</span><input id="owedPaymentDate" type="date" required max="9999-12-31" /></label>
-              <details id="paymentOptions"><summary>More options</summary>
-                <label><span>Payment for</span><select id="owedPaymentItem"></select></label>
-              </details>
               <button class="owed-button" type="submit" id="owedPaymentSubmitText"></button>
             </form>
             <form id="owedCreatedDateForm">
@@ -819,6 +815,11 @@
               </button>
             </section>
             <section class="settings-section settings-divider" id="debtCurrencySettings">
+              <label class="settings-option toggle-row">
+                <span>Quick payments<small>Show a Log payment button beside each balance on this device.</small></span>
+                <input id="quickDebtPayments" type="checkbox" role="switch" />
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </label>
               <label class="settings-option">
                 <span>Debt currency<small>Changing currency keeps the same amounts.</small></span>
                 <select id="moneyOwedCurrency">

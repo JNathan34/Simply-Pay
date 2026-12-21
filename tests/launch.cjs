@@ -59,6 +59,7 @@ for (const file of ["styles.css", "app.js"]) {
     await page.goto("http://localhost/", { waitUntil: "commit" });
     try {
       await page.waitForSelector("#launch .launch-mark");
+      await page.locator("#launch .launch-mark").evaluate(image => image.decode());
       await page.waitForSelector(".app-shell", { state: "attached" });
       assert(await page.isHidden(".app-shell"));
       assert(await page.isHidden("#launchRetry"));
@@ -187,6 +188,7 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
   assert.deepEqual(after.moneyOwed, before.moneyOwed);
   assert.deepEqual(after.settings, before.settings);
   await page.click("#settingsDone");
+  await page.click("#openOwedForm");
   await page.click("#openSplit");
   await page.fill("#splitLabel","Offline sample");
   await page.fill("#splitNames","Alex");
@@ -194,6 +196,22 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
   await page.click("#splitSave");
   await page.reload();
   assert.equal((await read()).moneyOwed.at(-1).amount,6);
+  await page.click("#productSwitcher");
+  const logos = await page.locator("#productMenu img").evaluateAll(images => Promise.all(images.map(async img => {
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  })));
+  assert.deepEqual(logos, [[256,256],[256,256],[256,256]]);
+  const sizes = await page.evaluate(async () => {
+    const manifest = await (await fetch(document.querySelector("link[rel=manifest]").href)).json();
+    return Promise.all(manifest.icons.map(async icon => {
+      const image = new Image();
+      image.src = icon.src;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }));
+  });
+  assert.deepEqual(sizes, [[192,192],[512,512],[512,512]]);
   stalled = false;
   await page.context().setOffline(false);
   await page.reload();

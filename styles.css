@@ -260,14 +260,6 @@ button:disabled {
   object-fit: cover;
 }
 
-/* The receipt artwork has a fuller composition than the other product marks. */
-.brand-mark.is-money-owed,
-.product-menu-item[data-product="money-owed"] .product-menu-icon {
-  box-sizing: border-box;
-  padding: 2px;
-  background: #003f40;
-}
-
 .brand-title,
 .panel h2,
 .settings-header h2 {
@@ -1947,7 +1939,7 @@ html:has(.owed-dialog[open]), body:has(.owed-dialog[open]) { overflow: hidden; }
 .owed-dialog details { border-top: 1px solid var(--line); }
 .owed-dialog summary { display: flex; justify-content: space-between; align-items: center; min-height: 54px; list-style: none; padding-right: 6px; }
 .owed-dialog summary::-webkit-details-marker { display: none; }
-.owed-dialog details[open] summary::after { transform: rotate(225deg); }
+.owed-dialog details[open] > summary::after { transform: rotate(225deg); }
 .owed-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(40%) 44px 44px;
@@ -2479,3 +2471,6 @@ dialog textarea { width:100%; font:inherit; color:var(--ink); background:var(--s
 
 #summaryRate { white-space:normal; overflow-wrap:anywhere; }
 #receiptDialog input, #splitSheet input:not([type=checkbox]) { font-size:1rem; }
+
+#owedNameField .debt-extras { margin-bottom:16px; }
+.debt-extras button { flex:1 1 auto; color:var(--teal-dark); background:var(--mint); }

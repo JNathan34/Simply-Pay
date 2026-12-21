@@ -1644,19 +1644,23 @@
     });
     els.moneyOwedList.innerHTML = people.map(({ debt, balance, items }) => {
       const summary = items.map(item => item.reason).filter(Boolean).join(" · ") || (items.length > 1 ? `${items.length} items` : "");
-      return `<div class="person-row"><button class="money-owed-row" type="button" data-owed-id="${escapeHtml(debt.id)}" aria-haspopup="dialog">
+      const row = `<button class="money-owed-row" type="button" data-owed-id="${escapeHtml(debt.id)}" aria-haspopup="dialog">
         ${owedAvatar(debt.person)}
         <span class="owed-name"><strong>${escapeHtml(debt.person)}</strong>${summary ? `<small>${escapeHtml(summary)}</small>` : ""}</span>
         <span class="owed-value">${showSettled ? "Settled" : escapeHtml(owedMoney(balance))}</span>
         <span class="owed-chevron" aria-hidden="true"></span>
-      </button>${showSettled ? "" : `<button type="button" class="owed-link" data-log-for="${escapeHtml(debt.id)}" aria-label="Log payment for ${escapeHtml(debt.person)}">Log payment</button>`}</div>`;
+      </button>`;
+      if (showSettled || !field("quickDebtPayments").checked) return row;
+      return `<div class="person-row">${row}
+        <button type="button" class="owed-link" data-log-for="${escapeHtml(debt.id)}" aria-label="Log payment for ${escapeHtml(debt.person)}">Log payment</button>
+      </div>`;
     }).join("");
     els.moneyOwedEmpty.classList.toggle("hidden", Boolean(people.length));
     if (people.length) return;
     const empty = query ? ["search", "No matches", "Try another name or reason."]
       : showSettled ? ["history", "No settled debts", "Fully paid records will appear here."]
       : state.moneyOwed.length ? ["circle-check", "All settled", "Nobody owes you money right now."]
-      : ["hand-coins", "No outstanding debts", "Choose Add expense to start tracking what someone owes you."];
+      : ["hand-coins", "No outstanding debts", "Choose Add debt to start tracking what someone owes you."];
     els.moneyOwedEmpty.innerHTML = `<i data-lucide="${empty[0]}" aria-hidden="true"></i><h2>${empty[1]}</h2><p>${empty[2]}</p>`;
     refreshIcons();
   }
@@ -1759,7 +1763,7 @@
     const debt = selectedDebt();
     if (!debt) return;
     field("statementFrom").value = field("statementTo").value = "";
-    owedUI("owedPaid").open = owedUI("owedHistory").open = false;
+    owedUI("statementOptions").open = owedUI("owedPaid").open = owedUI("owedHistory").open = false;
     owedUI("owedDetailStatus").textContent = "";
     renderOwedDetail(debt);
     owedUI("moneyOwedDetail").showModal();
@@ -1814,7 +1818,7 @@
       .sort((a, b) => a.rank - b.rank || a.debt.person.localeCompare(b.debt.person)).slice(0, 5) : [];
     const exact = state.moneyOwed.find(debt => owedPersonKey(debt.person) === owedPersonKey(els.owedPerson.value));
     owedUI("owedNameHint").textContent = exact ? `Adds to ${exact.person}’s existing record. Use a different name for a new person.` : "";
-    owedUI("owedSubmit").textContent = exact ? "Add to existing record" : "Add expense";
+    owedUI("owedSubmit").textContent = exact ? "Add to existing record" : "Add debt";
     els.owedPeopleOptions.innerHTML = matches.map(({ debt }, i) => {
       const amount = owedBalance(debt);
       return `<li role="option" aria-selected="false" id="owedMatch${i}" data-match-id="${escapeHtml(debt.id)}">
@@ -1879,7 +1883,7 @@
       els.owedAmount.value = item.amount.toFixed(2);
       els.owedReason.value = item.reason;
     }
-    const title = item ? "Edit amount" : debt ? "Add amount" : "Add expense";
+    const title = item ? "Edit amount" : debt ? "Add amount" : "Add debt";
     owedUI("owedSubmit").textContent = item ? "Save changes" : title;
     openOwedEditor(els.moneyOwedForm, title, debt ? els.owedAmount : els.owedPerson);
   }
@@ -1971,7 +1975,6 @@
       return;
     }
     if (els.owedPaymentItem.value) {
-      preview.textContent = els.owedPaymentItem.selectedOptions[0].text;
       return;
     }
     if (!amount) {
@@ -1997,7 +2000,6 @@
     const debt = selectedDebt();
     editingOwedPaymentId = payment?.id || null;
     els.moneyPaymentForm.reset();
-    owedUI("paymentOptions").open = Boolean(payment);
     const items = debt.items.filter(entry => owedItemAvailableBalance(debt, entry.id, editingOwedPaymentId) > 0);
     els.owedPaymentItem.replaceChildren();
     if (!payment && items.length > 1) els.owedPaymentItem.add(new Option("Automatic", ""));
@@ -2156,6 +2158,7 @@
     }
     splitId = splitSource = null;
     field("splitSheet").close();
+    field("owedEditor").close();
     field("owedSearch").value = "";
     setOwedView(false);
     renderMoneyOwed();
@@ -2203,6 +2206,17 @@
   }
 
   function bindOwedEvents() {
+    const quickPayments = field("quickDebtPayments");
+    const key = "simplyPay.quickDebtPayments";
+    quickPayments.checked = localStorage.getItem(key) === "true";
+    quickPayments.onchange = () => {
+      try {
+        localStorage.setItem(key, String(quickPayments.checked));
+      } catch {
+        showToast("Quick payment preference will last until you reload.");
+      }
+      renderOwedList();
+    };
     field("splitSheet").onclose = () => { splitId = splitSource = null; };
     field("openSplit").onclick = openSplit;
     field("splitForm").oninput = previewSplit;
@@ -4805,10 +4819,9 @@
     localStorage.setItem(PRODUCT_MODE_KEY, activeProduct);
     els.productTitle.textContent = isPlexPoint ? "PlexPoint" : isMoneyOwed ? "Debt Tracker" : "Shift Logger";
     els.productEyebrow.textContent = "Simply Pay";
-    els.brandMark.src = isPlexPoint ? "icons/plexpoint-pay-logo.png?v=2" : isMoneyOwed ? "icons/money-owed-logo.png?v=2" : "icons/work-billing-logo.png?v=2";
+    els.brandMark.src = isPlexPoint ? "icons/plexpoint-pay-logo.png?v=3" : isMoneyOwed ? "icons/money-owed-logo.png?v=3" : "icons/work-billing-logo.png?v=3";
     els.brandMark.alt = "";
     els.brandMark.classList.toggle("is-plexpoint", isPlexPoint);
-    els.brandMark.classList.toggle("is-money-owed", isMoneyOwed);
     document.title = "Simply Pay";
     els.workspace.classList.toggle("plexpoint-workspace", isPlexPoint);
     els.billingContent.classList.toggle("hidden", isPlexPoint || isMoneyOwed);

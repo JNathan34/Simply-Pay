@@ -26,7 +26,7 @@ Choose the product name at the top to switch between tools. The settings button 
 
 Shift Logger and Debt Tracker save to your browser. Google sign-in is available if you want to sync across devices.
 
-In Debt Tracker, select a person and enter the payment amount. Simply Pay clears an item with that exact remaining balance first. Otherwise it pays the smallest balances first, using entry order for ties. Allocations share a transaction ID and appear together in payment history. Corrections record previous values while the person’s record exists. You can also choose a specific item.
+In Debt Tracker, use **Add debt** for one person or choose **Split an expense** inside it. Open **Group expenses** there to review previous splits. Select a person to record a payment, or enable **Quick payments** in Settings to show a shortcut beside each balance on this device. Simply Pay clears an item with that exact remaining balance first. Otherwise it pays the smallest balances first, using entry order for ties. Allocations share a transaction ID and appear together in payment history. Corrections record previous values while the person’s record exists. You can also choose a specific item.
 
 ## Recording and correcting work
 

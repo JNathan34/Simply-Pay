@@ -140,7 +140,6 @@ test("partial and final payments, date changes, reopening and item edits survive
   await page.click("#owedSubmit");
   await page.click("#openOwedPayment");
   assert.equal(await page.inputValue("#owedPaymentItem"), "");
-  await page.click("#paymentOptions summary");
   await page.selectOption("#owedPaymentItem", { index: 2 });
   await page.click("#owedPayFull");
   assert.equal(await page.inputValue("#owedPaymentAmount"), "8.50");
@@ -266,7 +265,6 @@ test("creation dates stay in the details, payment picker and paid history, outsi
   assert.deepEqual(await page.locator(".owed-item-date").allTextContents(), ["01 Mar 2026", "02 Apr 2026"]);
   await page.click("#openOwedPayment");
   assert.match(await page.textContent("#owedPaymentItem"), /01 Mar 2026.*02 Apr 2026/);
-  await page.click("#paymentOptions summary");
   await page.selectOption("#owedPaymentItem", { index: 2 });
   await page.click("#owedPayFull");
   await page.click("#owedPaymentSubmitText");
@@ -305,10 +303,18 @@ test("older items use their own stored timestamps, never the date of a reload or
   assert.equal((await saved(page))[0].items[1].createdDate, "");
 });
 
-test("row payment previews today and keeps allocation controls optional", async t => {
+test("compact list defaults to the whole balance, quick payments are optional per device", async t => {
   const page = await fixture(t, 360);
+  assert.equal(await page.locator("[data-log-for]").count(), 0);
+  assert.equal(await page.locator("#moneyOwedList > .money-owed-row").count(), 2);
+  assert.equal(await page.textContent('[data-owed-id="alex"] .owed-value'), "£40.00");
+  assert.equal(await page.textContent("#openOwedForm"), "Add debt");
+  await page.click("#openSettings");
+  await page.click("#quickDebtPayments");
+  await page.click("#settingsDone");
+  await page.reload();
   await page.click('[data-log-for="alex"]');
-  assert.ok(await page.isHidden("#owedPaymentItem"));
+  assert.ok(await page.isVisible("#owedPaymentItem"));
   assert.match(await page.inputValue("#owedPaymentDate"), /^\d{4}-\d\d-\d\d$/);
   await page.fill("#owedPaymentAmount", "41");
   assert.match(await page.textContent("#owedPaymentPreview"), /No credit/);
@@ -319,6 +325,7 @@ test("row payment previews today and keeps allocation controls optional", async 
 
 test("equal splits reuse contacts, survive failed writes and cannot submit twice", async t => {
   const page = await fixture(t, 360, [records[2]]);
+  await page.click("#openOwedForm");
   await page.click("#openSplit");
   await page.fill("#splitLabel", "Bowling");
   await page.fill("#splitTotal", "120.03");
@@ -352,6 +359,7 @@ test("equal splits reuse contacts, survive failed writes and cannot submit twice
   assert.equal(debts[0].id, "sam");
   assert(debts.every(d => d.items.at(-1).amount === 15));
   assert.equal(await page.textContent("#owedTotal"), "£105.00");
+  await page.click("#openOwedForm");
   await page.click("#openEvents");
   await page.locator("#eventPeople button").first().click();
   assert.match(await page.inputValue("#privateDraft"), /Sám Taylor.*Bowling.*£15.00/);
@@ -360,7 +368,8 @@ test("equal splits reuse contacts, survive failed writes and cannot submit twice
 test("one receipt groups allocations after reload and preserves correction history", async t => {
   const page = await fixture(t, 390, [{id:"a", person:"A", amount:25, items:[
     {id:"b",amount:10,reason:"Trip"}, {id:"c",amount:15,reason:"Tickets"}]}]);
-  await page.click("[data-log-for]");
+  await page.click(".money-owed-row");
+  await page.click("#openOwedPayment");
   await page.fill("#owedPaymentAmount","20");
   await page.locator("#moneyPaymentForm").evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
   await page.reload();
