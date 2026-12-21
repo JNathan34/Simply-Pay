@@ -932,7 +932,7 @@
       },
       state.settings.companies
     );
-    saveState();
+    if (!saveState()) return;
     render();
     showToast(`${name} colour updated.`);
   }
@@ -966,7 +966,7 @@
     state.settings.defaultCompany = company;
     els.newCompanyName.value = "";
     els.entryCompany.value = company;
-    saveState();
+    if (!saveState()) return;
     render();
     showToast("Company added.");
   }
@@ -983,7 +983,7 @@
       state.settings.defaultCompany = state.settings.companies[0];
     }
 
-    saveState();
+    if (!saveState()) return;
     render();
     showToast("Company removed.");
   }
@@ -1235,6 +1235,10 @@
   let invoiceCandidates = [];
   const excludedShifts = new Set();
 
+  function shiftAmountLabel(entry) {
+    return !entryIsFixed(entry) && !entry.hourlyRate && !hourlyRate() ? "Rate needed" : money(entryAmount(entry));
+  }
+
   function showInvoiceChoices(reset = false) {
     if (reset) excludedShifts.clear();
     const from = field("billFrom").value, to = field("billTo").value;
@@ -1243,7 +1247,7 @@
     field("billShifts").innerHTML = invoiceCandidates.map((entry, index) =>
       `<label><input type="checkbox" value="${index}" ${excludedShifts.has(entry) ? "" : "checked"}>
         <span>${escapeHtml(formatShortDate(entry.date))} · ${escapeHtml(entry.work)}<br>
-        ${escapeHtml(entryQuantityLabel(entry))} · ${escapeHtml(money(entryAmount(entry)))}</span></label>`).join("");
+        ${escapeHtml(entryQuantityLabel(entry))} · ${escapeHtml(shiftAmountLabel(entry))}</span></label>`).join("");
     renderSummary();
   }
 
@@ -1905,6 +1909,7 @@
 
   function addMoneyOwed(event) {
     event.preventDefault();
+    if (!field("owedEditor").open) return;
     const amount = roundMoney(els.owedAmount.value);
     const reason = els.owedReason.value.trim();
     const createdDate = normalizeOwedCreatedDate(els.owedItemDate.value);
@@ -2351,17 +2356,21 @@
     const needsRate = entriesNeedHourlyRate(companyEntries) && hourlyRate() <= 0;
     const needsDaily = entriesFixedTotal(companyEntries) > 0 && dailyWage() <= 0;
     els.summaryHours.textContent = formatHours(currentHours()) + " hrs";
-    els.summaryRate.textContent = hourlyRate() > 0 ? money(hourlyRate()) + "/hr" : "Set hourly rate";
+    els.summaryRate.textContent = hourlyRate() > 0 ? `Default ${money(hourlyRate())}/hr`
+      : entriesNeedHourlyRate(state.entries) ? "Set hourly rate" : "Rate settings";
     const missingRate = !hourlyRate() && entriesNeedHourlyRate(state.entries);
     els.summaryTotal.textContent = missingRate ? "Rate needed" : money(currentTotal());
     els.summaryInvoices.textContent = state.invoices.length;
     els.newInvoice.disabled = !state.entries.length;
     els.createInvoice.disabled = !companyEntries.length || needsRate || needsDaily;
-    els.invoiceTotal.textContent = money(entriesTotal(companyEntries));
+    els.invoiceTotal.textContent = needsRate ? "Rate needed" : money(entriesTotal(companyEntries));
     els.invoiceRate.classList.toggle("hidden", !needsRate && !needsDaily);
     els.invoiceHelp.textContent = needsRate ? "Set an hourly rate to bill these hours."
       : needsDaily ? "Set a daily wage or hourly rate to bill fixed charges."
       : companyEntries.length ? billingSummary(companyEntries) + " · " + invoiceWorkDaysLabel({ entries: companyEntries, rate: hourlyRate() })
+      : invoiceCandidates.length ? "Select at least one shift to invoice."
+      : field("billFrom").value && field("billTo").value && field("billFrom").value > field("billTo").value ? "Enter the earlier date first."
+      : field("billFrom").value || field("billTo").value ? "No unbilled shifts in this date range."
       : "No unbilled shifts for this company.";
     els.invoiceNumber.value = state.settings.nextInvoiceNumber || "1";
   }
@@ -2388,7 +2397,7 @@
       const month = date.toLocaleDateString(undefined, { month: "short" });
       const day = date.toLocaleDateString(undefined, { weekday: "short" }) + (date.getFullYear() === new Date().getFullYear() ? "" : " " + date.getFullYear());
       const company = entryCompanyName(entry);
-      const amount = !entryIsFixed(entry) && !entry.hourlyRate && !hourlyRate() ? "Rate needed" : money(entryAmount(entry));
+      const amount = shiftAmountLabel(entry);
       return `<button class="shift-row" type="button" data-action="edit-entry" data-id="${escapeHtml(entry.id)}" aria-haspopup="dialog">
         <span class="shift-date"><small>${escapeHtml(month)}</small>${date.getDate()}</span>
         <span class="shift-copy"><strong>${escapeHtml(entry.work || "Manual Labour")}</strong>
@@ -2911,12 +2920,14 @@
     if (due && Date.parse(due) - Date.parse(today) <= 7 * 86400000) return ["Due soon", "due_soon", 2];
     if (sub.status === "pending") return ["Pending access", "none", 4];
     if (plan) return [plan, "none", 4];
+    if (billing.status !== "paid" && (billing.outstandingMinor == null || !Number.isFinite(Number(billing.outstandingMinor))))
+      return ["Check balance", "none", 4];
     return Number(billing.outstandingMinor) > 0 ? ["Unpaid", "unpaid", 2] : ["Paid", "paid", 3];
   }
 
   function plexQuickButton(user) {
     if (!["enabled", "pending"].includes(user.subscription?.status) || !(user.subscription.monthlyPriceMinor > 0) ||
-        !user.billing || pendingPayment(user.billing) || specialPlan(user.subscription, user.billing)) return "";
+        !user.billing || pendingPayment(user.billing) || specialPlan(user.subscription, user.billing) || memberGroup(user) === "other") return "";
     const name = escapeHtml(user.displayName);
     const label = memberGroup(user) === "paid" ? "Log next month" : "Mark paid";
     return '<button type="button" class="secondary-button plex-mark-paid" data-quick-member="' +
@@ -3092,7 +3103,7 @@
       const avatar = user.plexProfileAvatarUrl
         ? `<img class="plex-avatar" src="${escapeHtml(user.plexProfileAvatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
         : `<span class="plex-avatar plex-avatar-fallback" aria-hidden="true">${escapeHtml(plexInitial(user.displayName))}</span>`;
-      const outstanding = billing ? plexMoney(billing.outstandingMinor, billing.currency) : "—";
+      const outstanding = billing?.outstandingMinor != null ? plexMoney(billing.outstandingMinor, billing.currency) : "—";
       const outstandingLabel = `<strong>${escapeHtml(outstanding)}</strong>`;
       return `<tr class="${user.id === plexManager.selectedId ? "selected" : ""}" data-plex-user-id="${escapeHtml(user.id)}"><td><div class="plex-customer-cell">${avatar}<div><button type="button" class="plex-member-name">${escapeHtml(user.displayName)}</button><span>${escapeHtml(user.plexUsername || user.email)}</span></div></div></td><td><span class="plex-tier-label" data-tier="${escapeHtml(plexTierSlug(tier))}"><i class="plex-tier-icon" data-lucide="${plexPickerIcon("tier", tier)}"></i>${escapeHtml(tier)}</span></td><td><span class="status-badge ${plexStatusClass(tone)}">${status}</span></td><td>${billing?.nextDueAt ? escapeHtml(plexDate(billing.nextDueAt)) : "—"}</td><td class="plex-outstanding-cell">${outstandingLabel}</td><td>${plexQuickButton(user)}</td></tr>`;
     }).join("");

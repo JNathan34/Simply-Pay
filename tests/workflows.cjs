@@ -54,7 +54,13 @@ test("range, individual exclusions, finalisation and refresh preserve the other 
   await page.selectOption("#invoiceCompany","North");
   await page.fill("#billFrom","2026-01-02");
   assert.equal(await page.textContent("#invoiceTotal"),"£100.00");
+  await page.fill("#billTo","2026-01-01");
+  assert.match(await page.textContent("#invoiceHelp"),/earlier date/);
   await page.fill("#billFrom","2026-01-01");
+  await page.locator("#billShifts input").uncheck();
+  assert.match(await page.textContent("#invoiceHelp"),/Select at least/);
+  assert(await page.isDisabled("#createInvoice"));
+  await page.locator("#billShifts input").check();
   await page.fill("#billTo","2026-01-03");
   await page.locator("#billShifts input").nth(1).uncheck();
   assert.equal(await page.textContent("#invoiceTotal"),"£80.00");
