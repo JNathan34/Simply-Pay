@@ -3633,7 +3633,10 @@
     els.companiesList.addEventListener("change", handleCompanyChange);
     els.plexSigninButton.addEventListener("click", startPlexSignin);
     els.plexSearch.addEventListener("input", renderPlexUsers);
-    filterUI("shiftSearch").addEventListener("input", renderLog);
+    filterUI("shiftSearch").addEventListener("input", () => {
+      renderLog();
+      refreshIcons();
+    });
     filterUI("debtSearch").addEventListener("input", renderMoneyOwed);
     filterUI("debtStatusFilter").addEventListener("change", renderMoneyOwed);
     filterUI("plexStatusFilter").addEventListener("change", renderPlexUsers);
