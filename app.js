@@ -5157,6 +5157,28 @@
   }
 
   const styles = document.getElementById("appStyles");
+  async function finishLaunch() {
+    const launch = document.getElementById("launch");
+    // A cached start may finish before the first paint. Wait only for the
+    // remaining entrance, never for the repeating line or waves.
+    const entrance = launch.querySelector(".launch-brand").getAnimations?.()[0];
+    if (!entrance || document.hidden || document.querySelector("dialog[open]")) {
+      launch.remove();
+      return;
+    }
+    const fallback = setTimeout(() => launch.remove(), 1100);
+    try {
+      await entrance.finished;
+      launch.classList.add("launch-exit");
+      await launch.getAnimations()[0]?.finished;
+    } catch {
+      // An animation is cancelled if the motion preference changes mid-launch.
+    } finally {
+      clearTimeout(fallback);
+      launch.remove();
+    }
+  }
+
   function startApp() {
     if (typeof allocatePayment !== "function") {
       document.getElementById("launchRetry").hidden = false;
@@ -5189,7 +5211,7 @@
     }
     registerServiceWorker();
     startAutomaticGoogleSync();
-    document.getElementById("launch").remove();
+    void finishLaunch();
   }
 
   if (styles.sheet) startApp();

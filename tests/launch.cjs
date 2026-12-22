@@ -60,6 +60,8 @@ for (const file of ["styles.css", "app.js"]) {
     try {
       await page.waitForSelector("#launch .launch-mark");
       await page.locator("#launch .launch-mark").evaluate(image => image.decode());
+      assert.match(await page.getAttribute(".launch-mark", "src"), /simply-pay-logo\.svg/);
+      assert.equal(await page.locator(".launch-brand").evaluate(el => el.getAnimations().length), 0);
       await page.waitForSelector(".app-shell", { state: "attached" });
       assert(await page.isHidden(".app-shell"));
       assert(await page.isHidden("#launchRetry"));
@@ -196,6 +198,21 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
   await page.click("#splitSave");
   await page.reload();
   assert.equal((await read()).moneyOwed.at(-1).amount,6);
+  // Even a fully cached start should paint the animation before revealing saved data.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    window.launchEvents = [];
+    document.addEventListener("animationstart", event => {
+      if (event.target.closest("#launch")) window.launchEvents.push(event.animationName);
+    });
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#launch", { state: "detached", timeout: 3000 });
+  const animations = await page.evaluate(() => window.launchEvents);
+  for (const name of ["launch-enter", "loading-line", "launch-out"]) {
+    assert(animations.includes(name), "Missing launch animation " + name);
+  }
+  assert(await page.isVisible("#moneyOwedContent"));
   await page.click("#productSwitcher");
   const logos = await page.locator("#productMenu img").evaluateAll(images => Promise.all(images.map(async img => {
     await img.decode();
@@ -205,15 +222,15 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
   const icons = await page.evaluate(async () => {
     const manifest = await (await fetch(document.querySelector("link[rel=manifest]").href)).json();
     const apple = document.querySelector('link[rel="apple-touch-icon"]');
-    const entries = [...manifest.icons, { src: apple.href, sizes: apple.sizes.value, purpose: "apple" }];
+    const favicon = document.querySelector('link[rel="icon"]');
+    const entries = [...manifest.icons,
+      { src: apple.href, sizes: apple.sizes.value, purpose: "apple" },
+      { src: favicon.href, sizes: favicon.sizes.value, purpose: "shortcut" }];
     return Promise.all(entries.map(async icon => {
+      if (!icon.src.endsWith(".png")) throw Error("Expected a direct launcher PNG URL " + icon.src);
       const image = new Image();
       image.src = icon.src;
       await image.decode();
-      if (icon.type === "image/svg+xml") {
-        if (icon.sizes !== "any") throw Error("Scalable icon must declare sizes=any");
-        return "vector-" + image.naturalWidth;
-      }
       const { naturalWidth: width, naturalHeight: height } = image;
       if (icon.sizes !== width + "x" + height || width !== height) throw Error("Incorrect icon size " + icon.src);
       if (icon.purpose === "maskable") {
@@ -234,7 +251,8 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
       return icon.purpose + "-" + width;
     }));
   });
-  for (const expected of ["any-192", "any-512", "any-1024", "maskable-512", "maskable-1024", "apple-1024", "vector-1024"]) {
+  for (const expected of ["any-192", "any-384", "any-512", "any-1024", "maskable-192", "maskable-384",
+    "maskable-512", "maskable-1024", "apple-1024", "shortcut-512"]) {
     assert(icons.includes(expected), "Missing offline icon " + expected);
   }
   stalled = false;
