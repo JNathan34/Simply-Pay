@@ -4824,7 +4824,7 @@
     localStorage.setItem(PRODUCT_MODE_KEY, activeProduct);
     els.productTitle.textContent = isPlexPoint ? "PlexPoint" : isMoneyOwed ? "Debt Tracker" : "Shift Logger";
     els.productEyebrow.textContent = "Simply Pay";
-    els.brandMark.src = isPlexPoint ? "icons/plexpoint-pay-logo.png?v=4" : isMoneyOwed ? "icons/money-owed-logo.png?v=3" : "icons/work-billing-logo.png?v=4";
+    els.brandMark.src = isPlexPoint ? "icons/plexpoint-pay-logo.png?v=5" : isMoneyOwed ? "icons/money-owed-logo.png?v=3" : "icons/work-billing-logo.png?v=5";
     els.brandMark.alt = "";
     els.brandMark.classList.toggle("is-plexpoint", isPlexPoint);
     document.title = "Simply Pay";

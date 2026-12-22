@@ -1,15 +1,15 @@
-const CACHE_NAME = "simply-pay-v119";
+const CACHE_NAME = "simply-pay-v120";
 const HOME = self.registration.scope;
 const APP_SHELL = [
   "./",
   "./styles.css?v=94",
   "./lib/allocate-payment.js?v=1",
-  "./app.js?v=52",
+  "./app.js?v=53",
   "./manifest.webmanifest?v=3",
   "./icons/controls.svg?v=1",
   "./icons/money-owed-logo.png?v=3",
-  "./icons/work-billing-logo.png?v=4",
-  "./icons/plexpoint-pay-logo.png?v=4",
+  "./icons/work-billing-logo.png?v=5",
+  "./icons/plexpoint-pay-logo.png?v=5",
   "./icons/owed-lines.svg",
   "./icons/icon-180.png?v=3",
   "./icons/icon-192.png?v=3",
