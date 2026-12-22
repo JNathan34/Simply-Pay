@@ -202,16 +202,41 @@ test("an installed launch uses a complete local copy if the site stalls or goes 
     return [img.naturalWidth, img.naturalHeight];
   })));
   assert.deepEqual(logos, [[256,256],[256,256],[256,256]]);
-  const sizes = await page.evaluate(async () => {
+  const icons = await page.evaluate(async () => {
     const manifest = await (await fetch(document.querySelector("link[rel=manifest]").href)).json();
-    return Promise.all(manifest.icons.map(async icon => {
+    const apple = document.querySelector('link[rel="apple-touch-icon"]');
+    const entries = [...manifest.icons, { src: apple.href, sizes: apple.sizes.value, purpose: "apple" }];
+    return Promise.all(entries.map(async icon => {
       const image = new Image();
       image.src = icon.src;
       await image.decode();
-      return [image.naturalWidth, image.naturalHeight];
+      if (icon.type === "image/svg+xml") {
+        if (icon.sizes !== "any") throw Error("Scalable icon must declare sizes=any");
+        return "vector-" + image.naturalWidth;
+      }
+      const { naturalWidth: width, naturalHeight: height } = image;
+      if (icon.sizes !== width + "x" + height || width !== height) throw Error("Incorrect icon size " + icon.src);
+      if (icon.purpose === "maskable") {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = width;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, width, height);
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] !== 255) throw Error("Maskable icon has transparent pixels");
+          // The mint mark is brighter than the teal background in the green channel.
+          if (data[i + 1] <= 145) continue;
+          const x = (i / 4) % width + .5 - width / 2;
+          const y = Math.floor(i / 4 / width) + .5 - width / 2;
+          if (x * x + y * y > (width * .4) ** 2) throw Error("Launcher mask clips the logo");
+        }
+      }
+      return icon.purpose + "-" + width;
     }));
   });
-  assert.deepEqual(sizes, [[192,192],[512,512],[512,512]]);
+  for (const expected of ["any-192", "any-512", "any-1024", "maskable-512", "maskable-1024", "apple-1024", "vector-1024"]) {
+    assert(icons.includes(expected), "Missing offline icon " + expected);
+  }
   stalled = false;
   await page.context().setOffline(false);
   await page.reload();

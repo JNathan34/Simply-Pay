@@ -1,7 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Shift Logger">
-  <rect width="64" height="64" rx="14" fill="#0d514a"/>
-  <path d="M18 35.5h28" stroke="#36c6b3" stroke-width="5" stroke-linecap="round"/>
-  <path d="M21 25h22" stroke="#edf6f3" stroke-width="5" stroke-linecap="round"/>
-  <path d="M21 46h16" stroke="#edf6f3" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="46" cy="46" r="6" fill="#36c6b3"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="Simply Pay">
+  <defs>
+    <linearGradient id="teal" x2="0" y2="1">
+      <stop stop-color="#02635a"/>
+      <stop offset="1" stop-color="#004b50"/>
+    </linearGradient>
+    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="185" y1="81" x2="300" y2="335">
+      <stop stop-color="#fff"/>
+      <stop offset=".33" stop-color="#c0fff0"/>
+      <stop offset=".61" stop-color="#a0ffdf"/>
+      <stop offset="1" stop-color="#58f8bc"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="256" y1="268" x2="240" y2="320">
+      <stop stop-color="#00583f"/>
+      <stop offset=".55" stop-color="#00cb7a"/>
+      <stop offset="1" stop-color="#04ffac"/>
+    </linearGradient>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="139" y1="410" x2="356" y2="305">
+      <stop stop-color="#00fab0"/>
+      <stop offset=".74" stop-color="#9dffe4"/>
+      <stop offset="1" stop-color="#5fffc0"/>
+    </linearGradient>
+    <linearGradient id="shade" gradientUnits="userSpaceOnUse" x1="359" y1="300" x2="340" y2="342">
+      <stop stop-color="#005638"/>
+      <stop offset=".6" stop-color="#00cc77" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#00eb86" stop-opacity="0"/>
+    </linearGradient>
+    <path id="lower" d="M312 286c24 5 25 38-4 38H108q-16 0-16 16c0 43 33 74 81 74h161c58 0 90-43 90-102v-24l-112-10Z"/>
+  </defs>
+  <rect width="512" height="512" fill="url(#teal)"/>
+  <g id="mark">
+    <path fill="url(#fold)" d="M88 179v17c0 56 35 92 91 92h139L96 169Z"/>
+    <use href="#lower" fill="url(#tail)"/>
+    <use href="#lower" fill="url(#shade)"/>
+    <path fill="url(#mint)" d="M88 179c0-55 42-96 100-96h163c31 0 55 22 55 57v5q0 15-15 15H213c-32 0-32 41 0 41h122c56 0 89 36 89 90v21q0 21-4 32c-3-21-24-29-49-37L146 238C111 228 88 209 88 179Z"/>
+  </g>
 </svg>

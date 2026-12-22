@@ -1,4 +1,4 @@
-const CACHE_NAME = "simply-pay-v120";
+const CACHE_NAME = "simply-pay-v121";
 const HOME = self.registration.scope;
 const APP_SHELL = [
   "./",
@@ -11,10 +11,12 @@ const APP_SHELL = [
   "./icons/work-billing-logo.png?v=5",
   "./icons/plexpoint-pay-logo.png?v=5",
   "./icons/owed-lines.svg",
-  "./icons/icon-180.png?v=3",
-  "./icons/icon-192.png?v=3",
-  "./icons/icon-512.png?v=3",
-  "./icons/icon-maskable-512.png?v=3"
+  "./icons/simply-pay-logo.svg?v=4",
+  "./icons/icon-192.png?v=4",
+  "./icons/icon-512.png?v=4",
+  "./icons/icon-1024.png?v=4",
+  "./icons/icon-maskable-512.png?v=4",
+  "./icons/icon-maskable-1024.png?v=4"
 ].map(path => new URL(path, HOME).href);
 
 self.addEventListener("install", event => {
